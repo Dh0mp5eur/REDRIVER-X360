@@ -203,6 +203,20 @@ void trace_frame(unsigned frame, const void *lfb, int pixels, int depth)
 		pedestrian_count, fields(pedestrians, sizeof(PEDESTRIAN), 64, PED_LAYOUT),
 		shorts(words(2166136261u, &camera_position, 4), &camera_angle, 3),
 		s_draws, s_draw, s_tex, s_snd);
+	/* the traffic in full: a car a line, its bytes, then its distances, roads and positions */
+	for (int i = 0; i < 65 && (int)frame == s_dump; i++)
+	{
+		const CIV_STATE *c = &civilian_ai_data[i];
+
+		fprintf(s_file, "  civ %d:", i);
+		for (int j = 0; j < 14; j++)
+			fprintf(s_file, " %d", ((const unsigned char *)c)[j]);
+		fprintf(s_file, " | %d %d %d %d %d %d %d %d |", c->pathFlags, c->field_10, c->speedDamperTimer, c->blocked,
+			c->stateFlags, c->pinged, c->isGangCar, c->coplife);
+		for (int j = 0; j < 15; j++)
+			fprintf(s_file, " %d", (&c->distAhead)[j]);
+		fprintf(s_file, "\n");
+	}
 	s_draws = 0;
 	/* a crash still leaves the last frames */
 	if (frame % 50 == 0)

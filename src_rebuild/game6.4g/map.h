@@ -29,9 +29,12 @@ extern int OrigSurfaceData;
 extern int RoadMapXMid;
 extern int RoadMapUnitWidth;
 extern int RoadMapUnitHeight;
-extern ROAD Roads[2048];
+// NOTE: [A] with an entry -1 before each, see InitNoRoad (map.c)
+extern ROAD RoadsMem[2049];
+#define Roads				(RoadsMem + 1)
 extern int RoadMapUnitZMid;
-extern ROADBOUNDS RoadBounds[2048];
+extern ROADBOUNDS RoadBoundsMem[2049];
+#define RoadBounds			(RoadBoundsMem + 1)
 extern float road_region_size_recip;
 extern int RoadMapUnitXMid;
 extern int RoadMapHeight;
@@ -41,7 +44,8 @@ extern int *RoadMapInfoRegions[4];
 extern int RoadMapZMid;
 extern XYPAIR JunctionPositions[1024];
 extern int RoadMapWidth;
-extern JUNCTION Junctions[1024];
+extern JUNCTION JunctionsMem[1025];
+#define Junctions			(JunctionsMem + 1)
 extern SURFACEINFO *SurfacePtrs[16384];
 extern int RoadMapRegions[8];
 extern short *RoadMapDataRegions[4];

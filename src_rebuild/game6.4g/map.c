@@ -328,9 +328,9 @@ int OrigSurfaceData;
 int RoadMapXMid;
 int RoadMapUnitWidth;
 int RoadMapUnitHeight;
-ROAD Roads[2048];
+ROAD RoadsMem[2049];
 int RoadMapUnitZMid;
-ROADBOUNDS RoadBounds[2048];
+ROADBOUNDS RoadBoundsMem[2049];
 float road_region_size_recip;
 int RoadMapUnitXMid;
 int RoadMapHeight;
@@ -340,7 +340,7 @@ int *RoadMapInfoRegions[4];
 int RoadMapZMid;
 XYPAIR JunctionPositions[1024];
 int RoadMapWidth;
-JUNCTION Junctions[1024];
+JUNCTION JunctionsMem[1025];
 SURFACEINFO *SurfacePtrs[16384];
 int RoadMapRegions[8];
 short *RoadMapDataRegions[4];
@@ -1200,7 +1200,29 @@ FILE *GetLumpFile(void)
 	return fopen(name, "rb");
 }
 
-// [0x4eebfe] [D]
+// [A]
+// The game uses road and junction -1 (none) as indices, and read the memory before the arrays:
+// traffic and one way roads depended on what the linker put there. A road and a junction that
+// lead nowhere instead.
+static void InitNoRoad(void)
+{
+	int i;
+
+	memset(&Roads[-1], 0, sizeof(ROAD));
+	memset(&RoadBounds[-1], 0, sizeof(ROADBOUNDS));
+	memset(&Junctions[-1], 0, sizeof(JUNCTION));
+
+	Roads[-1].JunctionA = -1;
+	Roads[-1].JunctionB = -1;
+
+	for (i = 0; i < 4; i++)
+	{
+		Junctions[-1].JunctionEntry[i].FromJunction = -1;
+		Junctions[-1].JunctionEntry[i].ViaRoad = -1;
+	}
+}
+
+// [0x4eebfe] [D] [A]
 int ReadLevelFile(void)
 {
 	int num_lumps;
@@ -1214,6 +1236,7 @@ int ReadLevelFile(void)
 	file = GetLumpFile();
 
 	model_names = NULL;
+	InitNoRoad();		// NOTE: [A]
 
 	if (!file)
 		return 0;
