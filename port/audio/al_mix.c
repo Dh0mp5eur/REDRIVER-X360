@@ -24,7 +24,7 @@
 
 #define MAX_BUFFERS		512
 #define MAX_SOURCES		96
-#define MAX_QUEUE		16
+#define MAX_QUEUE		32			/* FMV/mpeg.c queues 24 */
 #define MAX_STEP		16			/* frames of the sample for one of the output */
 #define GAIN_ONE		16384		/* Q14 */
 
