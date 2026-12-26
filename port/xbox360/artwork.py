@@ -4,7 +4,7 @@ XBOX_HOST, XBOX_USER, XBOX_PASS: the console's FTP server. Needs Pillow. OMNI360
 the dashboards' folders when they are not found. ARTWORK_DIR: downloads and copies, ../artworks by default.
 artwork.py preview: only make the pictures, in ARTWORK_DIR/preview, without a console.
 
-They are downloaded from the LaunchBox Games Database and belong to their owners: the repository
+They are downloaded from the LaunchBox Games Database (one from gamingpastime.com) and belong to their owners: the repository
 holds only the links, never the pictures. Only files named after the game's title ID are written.
 From the Driver 2 port (REDRIVER2, port/xbox360/artwork.py).
 """
@@ -26,7 +26,9 @@ from pathlib import Path
 TITLE = "52443101"  # must be TITLE_ID in CMakeLists.txt; Driver 2 is 52443201
 PAGE = "https://gamesdb.launchbox-app.com/games/details/20866-driver-you-are-the-wheelman"
 SITE = "https://images.launchbox-app.com/"
-SOURCES = {  # name: file on SITE, sha256
+SOURCES = {  # name: file on SITE or full address, sha256
+    "wide": ("https://gamingpastime.com/wp-content/uploads/2022/05/driverf.jpg",  # Omni360's background
+             "9622ac7c9a1dc2f1897c07cbad6392a93ba5b7a6f79de24b5385b076f3b82deb"),
     "front": ("e9996a26-b797-4636-9231-170cfd038d81.jpg",
               "f6ab70cc7c7c41d6f0eb5033204425c5bc12c159e35200f1bd811b8c861ab531"),
     "background": ("642a227f-81e6-46ad-b19e-a599eb7b17d9.jpg",
@@ -36,7 +38,7 @@ SOURCES = {  # name: file on SITE, sha256
     "back": ("0fbe9c68-ec5d-4349-b126-d3d09b12c22f.jpg",
              "4031639b2a11a67d96bf8755015041b805d73005300930b11174e74775d3ee31"),
 }
-NEEDS = {"omni360": ("front", "background", "logo"), "aurora": tuple(SOURCES)}
+NEEDS = {"omni360": ("front", "wide", "logo"), "aurora": ("front", "background", "logo", "back")}
 SCENE = (128, 72, 1152, 648)  # the background without its black bars and most of its blurred sides
 
 
@@ -52,22 +54,23 @@ def download(names, folder):
     files = {}
     for name in names:
         remote, digest = SOURCES[name]
-        files[name] = path = folder / remote
+        address = remote if "://" in remote else SITE + remote
+        files[name] = path = folder / posixpath.basename(remote)
         if path.exists() and hashlib.sha256(path.read_bytes()).hexdigest() == digest:
             continue
-        print(f"downloading {SITE}{remote}", flush=True)
+        print(f"downloading {address}", flush=True)
         try:
-            request = urllib.request.Request(SITE + remote, headers={"User-Agent": "artwork.py"})
+            request = urllib.request.Request(address, headers={"User-Agent": "artwork.py"})
             with urllib.request.urlopen(request, timeout=60) as answer:
                 data = answer.read()
         except urllib.error.HTTPError as e:
-            raise Failure(f"This link does not work any more (the site answers {e.code}): {SITE}{remote}\n"
+            raise Failure(f"This link does not work any more (the site answers {e.code}): {address}\n"
                           f"It is the \"{name}\" picture of SOURCES in artwork.py. The game's pictures: {PAGE}")
         except OSError as e:
-            raise Failure(f"Cannot download {SITE}{remote}: {getattr(e, 'reason', e)}\n"
+            raise Failure(f"Cannot download {address}: {getattr(e, 'reason', e)}\n"
                           "Check the PC's Internet connection, then try again.")
         if hashlib.sha256(data).hexdigest() != digest:
-            raise Failure(f"This link does not give the expected picture any more: {SITE}{remote}\n"
+            raise Failure(f"This link does not give the expected picture any more: {address}\n"
                           f"It is the \"{name}\" picture of SOURCES in artwork.py. The game's pictures: {PAGE}")
         path.write_bytes(data)
     return files
@@ -141,7 +144,7 @@ def omni360_files(files):
     art = opened(files)
     return {
         f"CustomCovers/{TITLE}.jpg": saved(fit(art["front"], 418, 512), "JPEG", quality=95, subsampling=0),
-        f"CustomArt/{TITLE}.bg.jpg": saved(screen(art), "JPEG", quality=92, subsampling=0),
+        f"CustomArt/{TITLE}.bg.jpg": saved(art["wide"].resize((1280, 720), smooth()), "JPEG", quality=92, subsampling=0),
         f"CustomArt/{TITLE}.logo.png": saved(widen(art["logo"], 600), "PNG"),
     }
 

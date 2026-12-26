@@ -102,6 +102,7 @@ class Bench:
         self.ftp.writes.clear()
         code = (f"import sys, ftplib; sys.path.insert(0, {str(XBOX)!r}); sys.dont_write_bytecode = True\n"
                 f"import artwork; artwork.SITE = 'http://127.0.0.1:{self.http.server_address[1]}/'\n"
+                "artwork.SOURCES = {n: (r.rpartition('/')[2], d) for n, (r, d) in artwork.SOURCES.items()}\n"
                 f"ftplib.FTP.port = {self.ftp.server_address[1]}\n{before}\nsys.exit(artwork.command(sys.argv[1:]))")
         env = {**{k: v for k, v in os.environ.items() if not k.startswith(("XBOX", "OMNI360", "AURORA"))},
                "XBOX_HOST": "127.0.0.1", "XBOX_USER": "u", "XBOX_PASS": "p", "ARTWORK_DIR": str(self.work), **env}
@@ -143,7 +144,7 @@ def sending(work):
     check(kept == {f"{aurora}{T}_00000018/GC{T}.asset": b"old cover",
                    f"Hdd1/Apps/Omni360/CustomArt/{T}.logo.png": b"old logo"}, "what was there is kept on the PC", kept)
 
-    files = {n: CACHE / artwork.SOURCES[n][0] for n in artwork.SOURCES}
+    files = artwork.download(artwork.SOURCES, CACHE)
     art = artwork.opened(files)
     wanted = {0: artwork.small_icon(art), 1: artwork.banner(art), 2: artwork.full_cover(art),
               4: artwork.screen(art)}
