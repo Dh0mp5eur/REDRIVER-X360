@@ -9,7 +9,7 @@ for pair in le:i686 be:ppc; do
   [ $n = le ] && flags="-msse2 -mfpmath=sse" || run=qemu-ppc
   cc=i686-linux-gnu-gcc; [ $n = be ] && cc=powerpc-linux-gnu-gcc
   $cc $flags -O2 -std=gnu11 -static -frounding-math -ffp-contract=off -I"$T/../audio" -I"$T/../host/stubs" \
-    -I"$DEP/openal-soft/include" "$T/almix.c" "$T/../audio/al_mix.c" -o "$OUT/$n" -lm -lpthread || exit 1
+    -I"$DEP/openal-soft/include" "$T/almix.c" "$T/../audio/al_mix.c" "$T/../audio/reverb.c" -o "$OUT/$n" -lm -lpthread || exit 1
   $run "$OUT/$n" >"$OUT/$n.txt" || rc=1
 done
 cat "$OUT/le.txt"

@@ -1,10 +1,12 @@
-/* The mixer alone (port/audio/al_mix.c): pitch, sides, distance, Doppler, loops, queues. Run by
+/* The mixer alone (port/audio/al_mix.c): pitch, sides, distance, Doppler, loops, queues, reverb. Run by
  * almix.sh for x86 and PowerPC, whose outputs must be the same. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <AL/al.h>
+#define AL_ALEXT_PROTOTYPES
 #include <AL/alext.h>
+#include <AL/efx.h>
 #include "al_mix.h"
 
 void trace_call(int kind, const char *name, int ints, const int *iv, int floats, const float *fv) {}
@@ -48,6 +50,76 @@ static void check(const char *what, double got, double wanted, double slack)
 
 	s_failures += !ok;
 	printf("%-28s %9.1f, wanted %9.1f  %s\n", what, got, wanted, ok ? "" : "FAIL");
+}
+
+/* Of the two sides, between two samples of the last render */
+static double part(int from, int to)
+{
+	double sum = 0;
+
+	for (int i = 2 * from; i < 2 * to; i++)
+		sum += (double)s_out[i] * s_out[i];
+	return sqrt(sum / (to - from));
+}
+
+/* A burst of noise in a reverb of 2 s: how loud, how fast it goes, that it ends, the change of slot */
+static void test_reverb(void)
+{
+	static short noise[48000];
+	unsigned seed = 1;
+	ALuint buffer, source, effect, slots[2];
+	double dry, before;
+	int most = 0;
+
+	for (int i = 0; i < 48000; i++)
+		noise[i] = (short)((int)((seed = seed * 1103515245 + 12345) >> 16 & 8191) - 4096);
+	alGenBuffers(1, &buffer);
+	alBufferData(buffer, AL_FORMAT_MONO16, noise, sizeof(noise), 48000);
+	alGenSources(1, &source);
+	alSourcei(source, AL_BUFFER, buffer);
+	alSourcei(source, AL_LOOPING, AL_TRUE);
+	alSourcePlay(source);
+	render();
+	dry = part(12000, 36000);
+
+	alGenEffects(1, &effect);
+	alGenAuxiliaryEffectSlots(2, slots);
+	alEffectf(effect, AL_EAXREVERB_GAIN, 0.5f);
+	alEffectf(effect, AL_EAXREVERB_GAINHF, 1);
+	alEffectf(effect, AL_EAXREVERB_DECAY_TIME, 2);
+	alEffectf(effect, AL_EAXREVERB_DECAY_HFRATIO, 1);
+	alEffectf(effect, AL_EAXREVERB_REFLECTIONS_GAIN, 0);
+	alEffectf(effect, AL_EAXREVERB_REFLECTIONS_DELAY, 0.01f);
+	alEffectf(effect, AL_EAXREVERB_LATE_REVERB_GAIN, 2);
+	alEffectf(effect, AL_EAXREVERB_LATE_REVERB_DELAY, 0.02f);
+	alAuxiliaryEffectSloti(slots[0], AL_EFFECTSLOT_EFFECT, effect);
+	alSource3i(source, AL_AUXILIARY_SEND_FILTER, slots[0], 0, AL_FILTER_NULL);
+	for (int i = 0; i < 4; i++)
+		render();
+	/* the reverb as loud as the sound: 3 dB more together */
+	check("with the reverb, % of dry", 100 * part(0, 47872) / dry, 141, 14);
+
+	alSourceStop(source);
+	render();
+	before = part(4800, 9600);
+	check("half a second later, dB", 20 * log10(part(28800, 33600) / before), -15, 2);
+	alSource3i(source, AL_AUXILIARY_SEND_FILTER, slots[1], 0, AL_FILTER_NULL);
+	render();
+	check("a second later, dB", 20 * log10(part(4544, 9344) / before), -30, 3);
+	for (int i = 0; i < 6; i++)
+		render();
+	for (int i = 0; i < 2 * 47872; i++)
+		most = abs(s_out[i]) > most ? abs(s_out[i]) : most;
+	check("in the end, silence", most, 0, 0);
+
+	/* the other slot has no settings: nothing comes back, and the sound is as before */
+	alSourcePlay(source);
+	render();
+	check("a slot without effect, %", 100 * part(12000, 36000) / dry, 100, 0.5);
+	alDeleteAuxiliaryEffectSlots(2, slots);
+	alDeleteSources(1, &source);
+	alDeleteBuffers(1, &buffer);
+	render();
 }
 
 int main(void)
@@ -162,6 +234,8 @@ int main(void)
 		alGetSourcei(stream, AL_SOURCE_STATE, &state);
 		check("queue, played to its end", state, AL_STOPPED, 0);
 	}
+
+	test_reverb();
 
 	printf("sound %016llx\n", s_hash);
 	return s_failures != 0;

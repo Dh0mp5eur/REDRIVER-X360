@@ -2,8 +2,9 @@
  * and sirens of eax/alsound.c (position, pitch, distance, Doppler), the streamed music of
  * eax/alstream.cpp, the XM player of eax/psxmusic.c and the videos' sound of FMV/mpeg.c.
  *
- * One device, one context. Where OpenAL Soft would filter and reverberate, this doesn't: no EFX
- * (alGenEffects fails, eax/alsound.c then plays dry), no HRTF, stereo only, linear resampling.
+ * One device, one context, no HRTF, stereo only, linear resampling. Of EFX the reverb (reverb.c) for
+ * eax/alsound.c; the extension isn't announced, so the XM player stays dry. A sound goes to the reverb
+ * as loud as it is heard, where OpenAL Soft's fades a little less with the distance.
  *
  * The samples are mixed with integers, the gains and pitches computed with + - * / and sqrtf only,
  * rounding to nearest: every machine gives the same output from the same calls.
@@ -19,13 +20,18 @@
 #include <AL/alc.h>
 #include <AL/alext.h>
 
+#include <AL/efx.h>
+
 #include "al_mix.h"
+#include "reverb.h"
 #include "host.h"	/* trace_call, trace_data: the host builds' record of what the game asks */
 
 #define MAX_BUFFERS		512
 #define MAX_SOURCES		96
 #define MAX_QUEUE		32			/* FMV/mpeg.c queues 24 */
 #define MAX_STEP		16			/* frames of the sample for one of the output */
+#define MAX_SLOTS		2
+#define MAX_FILTERS		4
 #define GAIN_ONE		16384		/* Q14 */
 
 typedef struct Buffer
@@ -50,10 +56,26 @@ typedef struct Source
 	float place[3], velocity[3];
 	/* The gains of the end of the last block, to reach the new ones without a click */
 	int left, right, started;
+	/* The reverb slot it goes to (its name, 0: none) and how much; the one it still goes to */
+	ALuint slot, slot_now;
+	float send;
+	int wet;
 } Source;
+
+typedef struct Slot
+{
+	int used, changed;
+	ReverbSettings settings;
+	/* the mixer's */
+	int running, input[ALMIX_BLOCK];
+	Reverb reverb;
+} Slot;
 
 static Buffer s_buffers[MAX_BUFFERS];
 static Source s_sources[MAX_SOURCES];
+static Slot s_slots[MAX_SLOTS];
+static ReverbSettings s_effect;		/* one is all the game makes */
+static struct { int used; float gain; } s_filters[MAX_FILTERS];
 static struct
 {
 	float gain, place[3], velocity[3], at[3], up[3];
@@ -81,8 +103,8 @@ static Source *source(ALuint name)
 
 static float dot(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
-/* The gains of the two speakers and the pitch, from where the source and the listener are. */
-static void place_source(const Source *s, const Buffer *b, int *left, int *right, float *pitch)
+/* The gains of the two speakers and of the reverb, and the pitch, from where the source and the listener are. */
+static void place_source(const Source *s, const Buffer *b, int *left, int *right, int *wet, float *pitch)
 {
 	float gain = s->gain, l = 1.0f, r = 1.0f;
 
@@ -147,6 +169,7 @@ static void place_source(const Source *s, const Buffer *b, int *left, int *right
 
 	*left = (int)(gain * l * GAIN_ONE + 0.5f);
 	*right = (int)(gain * r * GAIN_ONE + 0.5f);
+	*wet = (int)(gain * s->send * GAIN_ONE + 0.5f);
 }
 
 /* The buffer after this one, NULL: the sound ends with it. */
@@ -160,7 +183,7 @@ static const Buffer *next_buffer(const Source *s)
 static void mix_source(Source *s, int *mix, int frames)
 {
 	const Buffer *b = buffer(s->queue[s->index]);
-	int left, right, from_left, from_right;
+	int left, right, wet, from_left, from_right, from_wet, *reverb = NULL;
 	float pitch, step_frames;
 
 	if (!b || !b->frames)
@@ -169,7 +192,7 @@ static void mix_source(Source *s, int *mix, int frames)
 		return;
 	}
 
-	place_source(s, b, &left, &right, &pitch);
+	place_source(s, b, &left, &right, &wet, &pitch);
 	step_frames = pitch * (float)b->rate / ALMIX_RATE;
 	if (!(step_frames > 0.0f))
 		return;
@@ -182,13 +205,23 @@ static void mix_source(Source *s, int *mix, int frames)
 	from_right = s->started ? s->right : right;
 	s->left = left;
 	s->right = right;
+	from_wet = s->started ? s->wet : 0;
 	s->started = 1;
+	/* To another slot: out of the old one in this block, into the new one in the next */
+	if (from_wet == 0)
+		s->slot_now = s->slot;
+	if (s->slot_now != s->slot || !s->slot)
+		wet = 0;
+	s->wet = wet;
+	if ((wet || from_wet) && s->slot_now)
+		reverb = s_slots[s->slot_now - 1].input;
 
 	/* the gains in Q30 along the block */
 	int gl = from_left << 16, gr = from_right << 16;
-	const int dl = ((left - from_left) << 16) / frames, dr = ((right - from_right) << 16) / frames;
+	int gw = from_wet << 16;
+	const int dl = ((left - from_left) << 16) / frames, dr = ((right - from_right) << 16) / frames, dw = ((wet - from_wet) << 16) / frames;
 
-	for (int i = 0; i < frames; i++, gl += dl, gr += dr)
+	for (int i = 0; i < frames; i++, gl += dl, gr += dr, gw += dw)
 	{
 		int at = (int)(s->position >> 32);
 		const int loops = s->looping && !s->streaming && b->loop_end > b->loop_start;
@@ -241,6 +274,8 @@ static void mix_source(Source *s, int *mix, int frames)
 
 		mix[2 * i] += one * (gl >> 16) >> 14;
 		mix[2 * i + 1] += two * (gr >> 16) >> 14;
+		if (reverb)
+			reverb[i] += one * (gw >> 16) >> 14;
 		s->position += step;
 	}
 }
@@ -287,10 +322,26 @@ void AlMix_Render(short *out, int frames)
 
 		memset(mix, 0, 2 * now * sizeof(int));
 		LOCK();
+		for (int i = 0; i < MAX_SLOTS; i++)
+			memset(s_slots[i].input, 0, sizeof(s_slots[i].input));
 		for (int i = 0; i < MAX_SOURCES; i++)
 			if (s_sources[i].used && s_sources[i].state == AL_PLAYING)
 				mix_source(&s_sources[i], mix, now);
+		for (int i = 0; i < MAX_SLOTS; i++)
+		{
+			Slot *slot = &s_slots[i];
+
+			if (slot->used && slot->changed)
+				Reverb_Set(&slot->reverb, &slot->settings);
+			else if (!slot->used && slot->running)
+				memset(&slot->reverb, 0, sizeof(slot->reverb));
+			slot->running = slot->used;
+			slot->changed = 0;
+		}
 		UNLOCK();
+		for (int i = 0; i < MAX_SLOTS; i++)
+			if (s_slots[i].running)
+				Reverb_Run(&s_slots[i].reverb, s_slots[i].input, mix, now);
 		limit(mix, out, now);
 		out += 2 * now;
 		frames -= now;
@@ -521,7 +572,18 @@ void alSourcei(ALuint name, ALenum p, ALint v)
 	UNLOCK();
 }
 
-void alSource3i(ALuint name, ALenum p, ALint a, ALint b, ALint c) {}
+void alSource3i(ALuint name, ALenum p, ALint slot, ALint send, ALint filter)
+{
+	LOCK();
+	Source *s = source(name);
+
+	if (s && p == AL_AUXILIARY_SEND_FILTER && send == 0)
+	{
+		s->slot = slot > 0 && slot <= MAX_SLOTS && s_slots[slot - 1].used ? slot : 0;
+		s->send = filter > 0 && filter <= MAX_FILTERS && s_filters[filter - 1].used ? s_filters[filter - 1].gain : 1.0f;
+	}
+	UNLOCK();
+}
 
 void alGetSourcei(ALuint name, ALenum p, ALint *v)
 {
@@ -695,17 +757,100 @@ void *alGetProcAddress(const ALchar *name) { return NULL; }
 ALCboolean alcIsExtensionPresent(ALCdevice *d, const ALCchar *name) { return ALC_FALSE; }
 const ALCchar *alcGetString(ALCdevice *d, ALCenum param) { return ""; }
 
-/* EFX: none. eax/alsound.c calls these without asking, and takes the error for the answer. */
-void alGenEffects(ALsizei n, ALuint *e) { s_error = AL_INVALID_OPERATION; while (n-- > 0) *e++ = 0; }
+/* ----------------------------------------------------- the reverb of EFX */
+
+void alGenEffects(ALsizei n, ALuint *e) { while (n-- > 0) *e++ = 1; }
 void alDeleteEffects(ALsizei n, const ALuint *e) {}
 void alEffecti(ALuint e, ALenum p, ALint v) {}
-void alEffectf(ALuint e, ALenum p, ALfloat v) {}
 void alEffectfv(ALuint e, ALenum p, const ALfloat *v) {}
-void alGenFilters(ALsizei n, ALuint *f) { while (n-- > 0) *f++ = 0; }
-void alDeleteFilters(ALsizei n, const ALuint *f) {}
+
+void alEffectf(ALuint e, ALenum p, ALfloat v)
+{
+	switch (p)
+	{
+		case AL_EAXREVERB_GAIN: s_effect.gain = v; break;
+		case AL_EAXREVERB_GAINHF: s_effect.gain_hf = v; break;
+		case AL_EAXREVERB_DECAY_TIME: s_effect.decay = v; break;
+		case AL_EAXREVERB_DECAY_HFRATIO: s_effect.decay_hf = v; break;
+		case AL_EAXREVERB_REFLECTIONS_GAIN: s_effect.early_gain = v; break;
+		case AL_EAXREVERB_REFLECTIONS_DELAY: s_effect.early_delay = v; break;
+		case AL_EAXREVERB_LATE_REVERB_GAIN: s_effect.late_gain = v; break;
+		case AL_EAXREVERB_LATE_REVERB_DELAY: s_effect.late_delay = v; break;
+	}
+}
+
+void alGenFilters(ALsizei n, ALuint *names)
+{
+	for (int i = 0; n > 0; n--, names++)
+	{
+		while (i < MAX_FILTERS && s_filters[i].used)
+			i++;
+		*names = i < MAX_FILTERS ? i + 1 : 0;
+		if (i == MAX_FILTERS)
+			continue;
+		s_filters[i].used = 1;
+		s_filters[i].gain = 1.0f;
+	}
+}
+
+void alDeleteFilters(ALsizei n, const ALuint *names)
+{
+	for (; n > 0; n--, names++)
+		if (*names > 0 && *names <= MAX_FILTERS)
+			s_filters[*names - 1].used = 0;
+}
+
 void alFilteri(ALuint f, ALenum p, ALint v) {}
-void alFilterf(ALuint f, ALenum p, ALfloat v) {}
-void alGenAuxiliaryEffectSlots(ALsizei n, ALuint *s) { while (n-- > 0) *s++ = 0; }
-void alDeleteAuxiliaryEffectSlots(ALsizei n, const ALuint *s) {}
-void alAuxiliaryEffectSloti(ALuint s, ALenum p, ALint v) {}
+
+void alFilterf(ALuint f, ALenum p, ALfloat v)
+{
+	if (f > 0 && f <= MAX_FILTERS && p == AL_LOWPASS_GAIN)
+		s_filters[f - 1].gain = v;
+}
+
+void alGenAuxiliaryEffectSlots(ALsizei n, ALuint *names)
+{
+	LOCK();
+	for (int i = 0; n > 0; n--, names++)
+	{
+		while (i < MAX_SLOTS && s_slots[i].used)
+			i++;
+		*names = i < MAX_SLOTS ? i + 1 : 0;
+		if (i == MAX_SLOTS)
+		{
+			s_error = AL_OUT_OF_MEMORY;
+			continue;
+		}
+		memset(&s_slots[i].settings, 0, sizeof(s_slots[i].settings));
+		s_slots[i].used = s_slots[i].changed = 1;
+	}
+	UNLOCK();
+}
+
+void alDeleteAuxiliaryEffectSlots(ALsizei n, const ALuint *names)
+{
+	LOCK();
+	for (; n > 0; n--, names++)
+	{
+		if (*names < 1 || *names > MAX_SLOTS)
+			continue;
+		s_slots[*names - 1].used = 0;
+		for (int i = 0; i < MAX_SOURCES; i++)
+			if (s_sources[i].slot == *names)
+				s_sources[i].slot = 0;
+	}
+	UNLOCK();
+}
+
+void alAuxiliaryEffectSloti(ALuint name, ALenum p, ALint v)
+{
+	LOCK();
+	if (name > 0 && name <= MAX_SLOTS && p == AL_EFFECTSLOT_EFFECT)
+	{
+		s_slots[name - 1].settings = s_effect;
+		s_slots[name - 1].changed = 1;
+	}
+	UNLOCK();
+}
+
 void alAuxiliaryEffectSlotf(ALuint s, ALenum p, ALfloat v) {}
