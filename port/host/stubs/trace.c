@@ -2,7 +2,7 @@
  *
  * One line per buffer swap: the state of the game, then hashes of the cars, traffic, cops,
  * pedestrians and camera, and of everything sent to the display and the sound since the last
- * swap. A level or a model list that was just loaded adds a "level" line, with hashes of its data.
+ * swap. A level that was just loaded adds a "level" line, with hashes of its data.
  * Values are hashed as numbers, never as bytes in memory, except for bytes. */
 #include <stdarg.h>
 #include "dr_types.h"
@@ -161,7 +161,8 @@ static void level(void)
 	static void *last;
 	unsigned h = 2166136261u;
 
-	if (MapData == last)
+	/* once the game runs: everything is loaded */
+	if (MapData == last || (MapData && game_frame < 2))
 		return;
 	last = MapData;
 	if (!last)

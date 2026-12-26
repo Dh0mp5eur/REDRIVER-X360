@@ -22,14 +22,14 @@ for n in le be; do
   done
   rm -rf "$run"/[Ss][Aa][Vv][Ee][Ss]; mkdir "$run/SAVES"
   [ -n "${HOST_SETUP:-}" ] && (cd "$run" && eval "$HOST_SETUP")
-  chmod -R u+w "$run"
+  chmod -R u+w "$run"; touch "$run/.start"; sleep 0.02
   HOST_RUN="$run" HOST_TRACE="$OUT/$name.$n" HOST_LOG="$OUT/$name.$n.log" "$T/../host/run.sh" $n "$@" >"$OUT/$name.$n.run" 2>&1 &
 done; wait
 rc=0
 for n in le be; do grep -q 'exit 0' "$OUT/$name.$n.run" || { echo "$name: $n FAIL"; head -40 "$OUT/$name.$n.run"; rc=1; }; done
 cmp -s "$OUT/$name.le" "$OUT/$name.be" || { echo "$name: DIFF in frames"; rc=1; }
 # files written by the game
-for n in le be; do (cd "$WORK/$name.$n" && find . -type f -newer "$OUT/$name.$n.log" ! -name debug.log -o -type f -path './SAVES/*' | sort -u | xargs -r md5sum) >"$OUT/$name.$n.files"; done
+for n in le be; do (cd "$WORK/$name.$n" && find . -type f -newer .start ! -name debug.log ! -name "*.log" | sort -u | xargs -r -d "\n" md5sum) >"$OUT/$name.$n.files"; done
 cmp -s "$OUT/$name.le.files" "$OUT/$name.be.files" || { echo "$name: DIFF in files"; diff "$OUT/$name.le.files" "$OUT/$name.be.files" | head -6; rc=1; }
 if [ $rc = 0 ]; then echo "$name: OK, $(wc -l <"$OUT/$name.le") identical lines, $(wc -l <"$OUT/$name.le.files") files, last: $(tail -n 1 "$OUT/$name.le" | cut -c1-90)"
 else diff "$OUT/$name.le" "$OUT/$name.be" | head -${LINES_MAX:-8}; fi

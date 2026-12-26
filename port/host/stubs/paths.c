@@ -7,6 +7,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "text.h"
 
 FILE *__real_fopen(const char *name, const char *mode);
 int __real_remove(const char *name);
@@ -63,7 +64,7 @@ FILE *__wrap_fopen(const char *name, const char *mode)
 
 	if (!f && *mode == 'r' && getenv("HOST_VERBOSE"))
 		printf("host: missing %s\n", name);
-	return f;
+	return f && IS_TEXT_MODE(mode) ? open_as_text(f) : f;
 }
 
 int __wrap_remove(const char *name)
