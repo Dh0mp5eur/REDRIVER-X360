@@ -6,3 +6,4 @@ Levels
 data
 src_rebuild/build
 src_rebuild/bin
+/build-host/

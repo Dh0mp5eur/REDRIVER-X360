@@ -1,0 +1,1 @@
+/* what asmmath.c needs is in the file itself */

@@ -51,7 +51,7 @@ static int mpeg_new_frame;
 static int mpeg_rate;
 static Uint64 mpeg_last_time;
 
-static float silence[2 * (int)(MAX_SAMPLE_RATE * AUDIO_LEAD_TIME)];
+static float silence[2 * MAX_SAMPLE_RATE / 5];	// [A] AUDIO_LEAD_TIME, as integers for gcc
 
 //------------------------------------------------------------------------------------------
 // Devices

@@ -6,7 +6,11 @@
  */
 
 #include <string.h>
+#ifdef _MSC_VER
 #include <intrin.h>
+#else
+#include <fenv.h>
+#endif
 
 #include "asmmath.h"
 #include "dr_globals.h"
@@ -36,6 +40,17 @@ static int iz;
 static LONG value;
 static unsigned int TimePoint0;
 static unsigned int TimeTaken;
+
+#ifndef _MSC_VER
+// [A] no rdtsc: only for profiling, always 0
+#define __rdtsc() 0
+
+// [A] index of the highest set bit
+static void _BitScanReverse(unsigned long *index, unsigned long mask)
+{
+	*index = 31 - __builtin_clz((unsigned int)mask);
+}
+#endif
 
 // [0x52a1e0] [D]
 // NOTE: assembly in the original (rdtsc)
@@ -67,6 +82,7 @@ void CopyMem(void *dst, void *src, unsigned int size)
 // float_to_int truncates as fistp does under chop; float results then differ from the original
 // now and then. The current CRT parses floats only in round-to-nearest mode (debug builds assert
 // "unexpected rounding mode"): the scanf calls with %f switch to it (camera.c, compiler.c).
+#ifdef _MSC_VER
 void FPUInit(void)
 {
 #ifndef OPENDRIVER_NO_FPU_CHOP
@@ -125,14 +141,42 @@ void FPURestore(void)
 	__asm finit
 }
 
+#else
+// [A] other compilers: the same rounding toward zero, with C99's fenv.h. Build with
+// -frounding-math -ffp-contract=off; float arithmetic is single precision per operation (SSE,
+// PowerPC), double expressions keep their precision (the original's were cut to 24 bits).
+void FPUInit(void)
+{
+#ifndef OPENDRIVER_NO_FPU_CHOP
+	fesetround(FE_TOWARDZERO);
+#endif
+}
+
+void FPUMaintain(void)
+{
+	FPUHasLamedUp = 0;
+	FPUInit();
+}
+
+void FPUStatusCheck(void)
+{
+	FPUHasLamedUp = fegetround() != FE_TOWARDZERO;
+}
+
+void FPURestore(void)
+{
+	fesetround(FE_TONEAREST);
+}
+#endif
+
 // [A]
 // NOTE: not a function in the binary: an inline `fld; fistp INT_FLT; mov eax, INT_FLT` sequence
 // (INT_FLT is a global int). Rounds with the FPU mode, which the game sets to chop (FPUInit) for
 // its whole run: a truncation, like a C cast.
 int float_to_int(float value)
 {
-#ifdef OPENDRIVER_NO_FPU_CHOP
-	return (int)value;
+#if defined(OPENDRIVER_NO_FPU_CHOP) || !defined(_MSC_VER)
+	return (int)value;	// [A] a cast truncates, as fistp under chop
 #else
 	int result;
 
