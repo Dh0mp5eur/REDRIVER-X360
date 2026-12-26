@@ -34,10 +34,14 @@
 #define DIRECTION_EFFECT_MS		250
 #define MAGNITUDE_EFFECT_MS		15
 
-// [A] rumble: forces in the DirectInput scale. Only knocks, which fade; the small motor is for the hard ones.
-#define RUMBLE_STRENGTH			60		// percent of the motors' full speed for the hardest knock
-#define RUMBLE_SMALL_MIN		3500
+// [A] rumble: forces in the DirectInput scale. A knock is held, or the motors don't have the time to
+// start, then fades.
+#define RUMBLE_FLOOR			1500	// the weakest a motor is felt at
+#define RUMBLE_SMALL_MIN		4000	// the small motor is for the hard knocks and the rough ground
 #define RUMBLE_JOLT_MIN			500
+#define RUMBLE_HOLD				5		// updates, twice as many for a hard knock
+#define RUMBLE_ROUGH_MAX		2200	// the ground at RUMBLE_ROUGH_SPEED
+#define RUMBLE_ROUGH_SPEED		100
 
 // joystick "buttons" beyond the real ones (frontend\gvars.c DIJ_ButtonLookup: "Up", "Down", "None")
 #define JOY_UP				32
@@ -95,6 +99,9 @@ static int controller_lost;						// [A] the next controller to arrive takes over
 static int rumble_active;							// [A] a rumble is running
 int gPadOnly;										// [A] a console: no keyboard to go back to, see UsePadOnly
 int JoyJolt;										// [A] the strongest SetForceDirection since the last rumble
+static int JoyHold;									// [A] rumbles it stays as strong for
+static int JoyLean;									// [A] SetForceKnock, going down slowly
+static int JoyRough;								// [A] SetForceRoughGround
 SDL_GameController *JoyDevice;
 SDL_Haptic *JoyHaptic;
 int JoyDirectionEffect = NO_EFFECT;
@@ -828,10 +835,36 @@ int SetForceDirection(int x, int y)
 
 	magnitude = (int)sqrt((double)x * x + (double)y * y);
 
-	if (magnitude > JoyJolt)
+	if (magnitude >= JoyJolt)
+	{
 		JoyJolt = magnitude;
+		JoyHold = magnitude >= RUMBLE_SMALL_MIN ? 2 * RUMBLE_HOLD : RUMBLE_HOLD;
+	}
 
 	return 0;
+}
+
+// [A]
+// The player's car touches something, this hard (0..10000), on every step as long as it does. Only what
+// is well over the last ones is a knock: a car held against a wall or another car doesn't shake.
+void SetForceKnock(int force)
+{
+	if (force > JoyLean * 3 / 2)
+		SetForceDirection(-(2500 + min(force, 10000) * 3 / 4), 0);
+
+	if (force > JoyLean)
+		JoyLean = force;
+}
+
+// [A]
+// A wheel of the player's car is on grass or earth, at this speed (wheel_speed >> 12). Until the next rumble.
+void SetForceRoughGround(int speed)
+{
+	speed = abs(speed);
+	speed = speed < RUMBLE_ROUGH_SPEED ? speed : RUMBLE_ROUGH_SPEED;
+
+	if (speed > JoyRough)
+		JoyRough = speed;
 }
 
 // [0x4e5b5c] [D] [A]
@@ -925,29 +958,52 @@ static int ForceLevel(int magnitude)
 }
 
 // [A]
-// The low motor takes the knocks, the high one only the hard ones. The length is that of the force
-// feedback effect, so it stops by itself if the updates do.
+// The low motor takes the knocks and the rough ground, the high one the hard knocks and a little of the
+// ground. The length is that of the force feedback effect, so it stops by itself if the updates do.
 // NOTE: not the steering torque: it is there on nearly every frame the car moves, a wheel pulls with it
 // but a pad never stops shaking.
 static void UpdateRumble(void)
 {
+	static int beat;
 	int low;
 	int high;
+	int rough;
 
 	UseJoyDirection = 0;
 	UseJoyMagnitude = 0;
 	JoyDirectionX = 0;
 	JoyDirectionY = 0;
 
-	low = JoyJolt * RUMBLE_STRENGTH / 100;
+	low = 0;
+
+	if (JoyJolt)
+		low = RUMBLE_FLOOR + min(JoyJolt, 10000) * (10000 - RUMBLE_FLOOR) / 10000;
+
 	high = JoyJolt >= RUMBLE_SMALL_MIN ? low : 0;
+
+	// uneven, not a hum
+	beat++;
+	rough = JoyRough * RUMBLE_ROUGH_MAX / RUMBLE_ROUGH_SPEED;
+	rough = JoyRough > 5 ? RUMBLE_FLOOR + rough * (2 + (beat / 3 * 7) % 5) / 6 : 0;
+	JoyRough = 0;
+
+	if (rough > low)
+		low = rough;
+
+	if (rough / 2 > high)
+		high = rough / 2;
 
 	if (low || rumble_active)
 		SDL_GameControllerRumble(JoyDevice, ForceLevel(low) * 2, ForceLevel(high) * 2, DIRECTION_EFFECT_MS);
 
 	rumble_active = low != 0;
 
-	JoyJolt = JoyJolt * 3 / 4;
+	JoyLean = JoyLean * 31 / 32;
+
+	if (JoyHold)
+		JoyHold--;
+	else
+		JoyJolt = JoyJolt * 4 / 5;
 
 	if (JoyJolt < RUMBLE_JOLT_MIN)
 		JoyJolt = 0;

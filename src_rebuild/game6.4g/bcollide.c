@@ -596,6 +596,10 @@ int CarBuildingCollision(CAR_DATA *cp, BUILDING_BOX *building, CELL_OBJECT *cop)
 
 	if (strikeVel > 0)
 	{
+		// [A] rumble: the lighter knocks too
+		if (cp->id == 0 && strikeVel > 0x3000)
+			SetForceKnock(min(strikeVel, 0x28000) / 16);
+
 		if (cp->id == 0)
 		{
 			if (giCurrentMissionNumber == 446

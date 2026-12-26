@@ -596,6 +596,10 @@ void GlobalTimeStep(void)
 							}
 						}
 
+						// [A] rumble: the lighter knocks too
+						if (howHard > 0x800 && (cp->id == 0 || c1->id == 0))
+							SetForceKnock(min(howHard, 0x5000) / 2);
+
 						if (howHard > 0x5000)
 						{
 							if (cp->id != 0 && (unsigned char)cp->id < 65)
@@ -2561,6 +2565,10 @@ void StepOneCar(CAR_DATA *cp, int phys)
 			else if (newCompression > 48)
 				SetForceDirection(-2500, -1000);
 		}
+
+		// [A] rumble
+		if (cp->id == 0 && wheel->onGrass && newCompression)
+			SetForceRoughGround((cp->wheel_speed + 2048) >> 12);
 
 		if (newCompression > 60)
 			newCompression = 60;

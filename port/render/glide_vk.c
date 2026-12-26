@@ -63,6 +63,7 @@ struct GLEMULTEXTURE
 	int replaced16;				// 16 bit data was put in, the copy is not made again from pixels
 	int stale;					// palette_copy changed since image was made (RefreshCopy)
 	int spare;					// the image before, to write the next one without waiting for the GPU
+	unsigned long long content;	// of the 16 bit data in image (PageHash), 0: it has other data
 };
 
 typedef struct GLTEXTURE
@@ -116,6 +117,20 @@ static int gl_vertex_alpha;		// the polygons blend by the alpha of their vertice
 // textures
 static GLTEXTURE gl_textures[MAX_TEXTURES];
 static GLEMULTEXTURE *gl_emulated_textures;
+
+// the images LoadPage keeps
+typedef struct PAGE
+{
+	int image;
+	unsigned int used;			// gl_page_clock when it was last a copy's
+	unsigned long long content;
+} PAGE;
+
+#define MAX_PAGES		48
+
+static PAGE gl_pages[MAX_PAGES];
+static int gl_page_count;
+static unsigned int gl_page_clock;
 static int gl_current_palette;
 static unsigned char gl_palettes_seen[64][1024];	// each palette as last selected
 static int gl_palettes_new[64];	// a copy was made with the palette after it was last selected
@@ -706,6 +721,7 @@ static void MakeCopy(GLEMULTEXTURE *copy, const unsigned char *pixels)
 	memcpy(copy->palette_copy, copy->palette_data, sizeof(copy->palette_copy));
 	copy->replaced16 = 0;
 	copy->stale = 0;
+	copy->content = 0;
 
 	BlitMipmap8(pixels, copy->palette_copy, gl_mipmap);
 	gpu_load_texture(copy->image, gl_mipmap);
@@ -721,6 +737,7 @@ static void RefreshCopy(const GLEMULTEXTURE *set, GLEMULTEXTURE *copy)
 		return;
 
 	copy->stale = 0;
+	copy->content = 0;
 
 	if (!copy->spare)
 		copy->spare = gpu_create_texture();
@@ -831,6 +848,10 @@ void gl_ReleaseEmulatedTextures(void)
 		}
 	}
 
+	for (i = 0; i < gl_page_count; i++)
+		gpu_destroy_texture(gl_pages[i].image);
+
+	gl_page_count = 0;
 	gl_emulated_textures = NULL;
 	gl_current_palette = -1;
 	gl_bound_copy = NULL;
@@ -930,6 +951,86 @@ void gl_TexDownload8(GrChipID_t tmu, FxU32 startAddress, FxU32 evenOdd, GrTexInf
 	}
 }
 
+static unsigned long long PageHash(const void *data)
+{
+	const unsigned int *word = data;
+	unsigned long long hash = 1;
+	int i;
+
+	for (i = 0; i < TEXTURE_SIZE * TEXTURE_SIZE / 2; i += 2)
+	{
+		hash = (hash ^ ((unsigned long long)word[i] << 32 | word[i + 1])) * 0x9E3779B97F4A7C15ull;
+		hash ^= hash >> 32;
+	}
+
+	return hash ? hash : 1;
+}
+
+// Gives the copy an image with this data. The full screen map puts its pages, 25 of them, one after the
+// other in one texture, every frame: written in place, each waits until the GPU has drawn the one before
+// (50 ms a frame on the console). The images it had are kept, and change places with the copy's.
+static void LoadPage(GLEMULTEXTURE *copy, const void *data)
+{
+	const unsigned long long content = PageHash(data);
+	PAGE *page;
+	PAGE had;
+	int i;
+
+	gl_page_clock++;
+
+	if (copy->content == content)
+		return;
+
+	page = NULL;
+
+	for (i = 0; i < gl_page_count && !page; i++)
+	{
+		if (gl_pages[i].content == content)
+			page = &gl_pages[i];
+	}
+
+	if (!page && gl_page_count < MAX_PAGES)
+	{
+		i = gpu_create_texture();
+
+		if (i)
+		{
+			page = &gl_pages[gl_page_count++];
+			page->image = i;
+			page->content = 0;
+		}
+	}
+
+	if (!page)
+	{
+		// the one unused for longest
+		for (i = 0; i < gl_page_count; i++)
+		{
+			if (!page || gl_pages[i].used < page->used)
+				page = &gl_pages[i];
+		}
+	}
+
+	if (page)
+	{
+		had.image = copy->image;
+		had.content = copy->content;
+		had.used = gl_page_clock;
+
+		copy->image = page->image;
+		copy->content = page->content;
+		*page = had;
+	}
+
+	if (copy->content != content)
+		gpu_load_texture(copy->image, data);
+
+	copy->content = content;
+
+	if (gl_bound_copy == copy)
+		gl_bound = copy->image;
+}
+
 // New 16 bit data for the copies with the current palette
 void gl_TexDownload16(int tset, void *data)
 {
@@ -944,7 +1045,7 @@ void gl_TexDownload16(int tset, void *data)
 	{
 		if (copy->palette == gl_current_palette)
 		{
-			gpu_load_texture(copy->image, data);
+			LoadPage(copy, data);
 			copy->replaced16 = 1;
 			copy->stale = 0;
 		}
