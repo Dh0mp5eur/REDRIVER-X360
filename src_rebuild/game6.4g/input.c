@@ -34,8 +34,9 @@
 #define DIRECTION_EFFECT_MS		250
 #define MAGNITUDE_EFFECT_MS		15
 
-// [A] rumble: forces in the DirectInput scale. Steering only hums, knocks go through in full and fade.
-#define RUMBLE_STEER_MAX		2500
+// [A] rumble: forces in the DirectInput scale. Only knocks, which fade; the small motor is for the hard ones.
+#define RUMBLE_STRENGTH			60		// percent of the motors' full speed for the hardest knock
+#define RUMBLE_SMALL_MIN		3500
 #define RUMBLE_JOLT_MIN			500
 
 // joystick "buttons" beyond the real ones (frontend\gvars.c DIJ_ButtonLookup: "Up", "Down", "None")
@@ -924,30 +925,25 @@ static int ForceLevel(int magnitude)
 }
 
 // [A]
-// The low motor takes the steering torque and the knocks, the high one only the knocks. The length
-// is that of the force feedback effect, so it stops by itself if the updates do.
+// The low motor takes the knocks, the high one only the hard ones. The length is that of the force
+// feedback effect, so it stops by itself if the updates do.
+// NOTE: not the steering torque: it is there on nearly every frame the car moves, a wheel pulls with it
+// but a pad never stops shaking.
 static void UpdateRumble(void)
 {
-	int steer;
 	int low;
-
-	steer = 0;
-
-	if (UseJoyDirection)
-		steer = JoyDirectionX < 0 ? -JoyDirectionX : JoyDirectionX;
+	int high;
 
 	UseJoyDirection = 0;
 	UseJoyMagnitude = 0;
 	JoyDirectionX = 0;
 	JoyDirectionY = 0;
 
-	if (steer > RUMBLE_STEER_MAX)
-		steer = RUMBLE_STEER_MAX;
-
-	low = JoyJolt > steer ? JoyJolt : steer;
+	low = JoyJolt * RUMBLE_STRENGTH / 100;
+	high = JoyJolt >= RUMBLE_SMALL_MIN ? low : 0;
 
 	if (low || rumble_active)
-		SDL_GameControllerRumble(JoyDevice, ForceLevel(low) * 2, ForceLevel(JoyJolt) * 2, DIRECTION_EFFECT_MS);
+		SDL_GameControllerRumble(JoyDevice, ForceLevel(low) * 2, ForceLevel(high) * 2, DIRECTION_EFFECT_MS);
 
 	rumble_active = low != 0;
 

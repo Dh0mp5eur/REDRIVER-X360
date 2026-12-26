@@ -11,6 +11,7 @@
  * HOST_SHOT_NAME=path     save them as path_<frame>.ppm; HOST_DRAW_ALL, HOST_SIZE: port/render/shot.sh
  * HOST_DETAIL=0..3       the game's graphics level, its default is 1: no lamps, fog, mirror or sun flare
  * HOST_WAV=file          the sound the game makes (audio.c)
+ * HOST_RUMBLE=file       the motors the game asks for, by swap: the big one, the small one (0 to 65535)
  * HOST_VERBOSE=1         one line every 100 swaps, and the files not found
  * HOST_TRACE=file        frame traces (trace.c); HOST_DUMP=n lists all that swap n draws and plays
  */

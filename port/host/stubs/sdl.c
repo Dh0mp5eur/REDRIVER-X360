@@ -92,6 +92,18 @@ int SDL_GameControllerRumble(SDL_GameController *c, Uint16 low, Uint16 high, Uin
 {
 	if (s_rumbles++ < 5 && getenv("HOST_VERBOSE"))
 		printf("host: rumble %u %u, %u ms, frame %u\n", low, high, (unsigned)ms, host_frames());
+	if (getenv("HOST_RUMBLE"))
+	{
+		static FILE *file;
+
+		if (!file)
+			file = fopen(getenv("HOST_RUMBLE"), "w");
+		if (file)
+		{
+			fprintf(file, "%u %u %u\n", host_frames(), low, high);
+			fflush(file);	/* the game leaves without closing it */
+		}
+	}
 	return 0;
 }
 SDL_Haptic *SDL_HapticOpenFromJoystick(SDL_Joystick *j) { return NULL; }

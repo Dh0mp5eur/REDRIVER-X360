@@ -727,7 +727,7 @@ int CarBuildingCollision(CAR_DATA *cp, BUILDING_BOX *building, CELL_OBJECT *cop)
 				if (cp->id == 0 || cp->id >= 65)
 					Play3DSound(3, 3, (float)collisionResult.hit.vx, (float)collisionResult.hit.vy, (float)collisionResult.hit.vz);
 			}
-			else
+			else if (cp->id == 0)	// NOTE: [A] any car in the original, where the function does nothing
 			{
 				SetForceDirection(-3000, -1000);
 			}
