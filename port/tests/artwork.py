@@ -144,11 +144,9 @@ def sending(work):
                    f"Hdd1/Apps/Omni360/CustomArt/{T}.logo.png": b"old logo"}, "what was there is kept on the PC", kept)
 
     files = {n: CACHE / artwork.SOURCES[n][0] for n in artwork.SOURCES}
-    art = {n: Image.open(p).convert("RGBA" if n in ("logo", "title") else "RGB") for n, p in files.items()}
-    art["front"] = art["front"].crop((0, artwork.FRONT_TOP, *art["front"].size))
-    art["logo"], art["title"] = artwork.trimmed(art["logo"]), artwork.trimmed(art["title"])
+    art = artwork.opened(files)
     wanted = {0: artwork.small_icon(art), 1: artwork.banner(art), 2: artwork.full_cover(art),
-              4: art["background"].resize((1280, 720), Image.LANCZOS)}
+              4: artwork.screen(art)}
     seen = {}
     for kind in ("GL", "GC", "BK"):
         seen.update(textures((b.root / aurora / f"{T}_00000019" / f"{kind}{T}.asset").read_bytes()))
@@ -158,7 +156,7 @@ def sending(work):
     check(seen.keys() == wanted.keys() and max(off.values()) < 7, f"Aurora's pictures decode right, off by {off}")
     omni = b.root / "Hdd1/Apps/Omni360"
     sizes = [Image.open(omni / p).size for p in (f"CustomCovers/{T}.jpg", f"CustomArt/{T}.bg.jpg", f"CustomArt/{T}.logo.png")]
-    check(sizes == [(418, 512), (1280, 720), (600, 130)], "Omni360's pictures have the right sizes", sizes)
+    check(sizes == [(418, 512), (1280, 720), (600, 273)], "Omni360's pictures have the right sizes", sizes)
     code, out = b.run("both")
     check(code == 0 and not b.ftp.writes, "a second time: nothing to send", out)
 

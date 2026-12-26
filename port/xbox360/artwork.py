@@ -24,22 +24,20 @@ from ftplib import FTP, all_errors, error_perm
 from pathlib import Path
 
 TITLE = "52443101"  # must be TITLE_ID in CMakeLists.txt; Driver 2 is 52443201
-PAGE = "https://gamesdb.launchbox-app.com/games/images/1500-driver-you-are-the-wheelman"  # back: 20866, the PC game
+PAGE = "https://gamesdb.launchbox-app.com/games/details/20866-driver-you-are-the-wheelman"
 SITE = "https://images.launchbox-app.com/"
 SOURCES = {  # name: file on SITE, sha256
-    "front": ("253f37ac-63f5-486b-b2ce-62e3f6e3d442.png",
-              "81b16c742b4d7a5d8d5384d39972f8282bdaa34428c33746b9e7800b6f991667"),
-    "background": ("r2_129ff2af-6e03-487c-a667-d482b2920101.jpg",
-                   "e5634cbc60e56a9e2007326fc750e733841fab77f6fb07326f19a3727a093303"),
-    "logo": ("4c011191-b271-4746-8ed1-123a3afddb8b.png",
-             "ce1d35a072cfaa0daa630cb32ca7986dcd00c8a90d87cc196358fe588df7be4c"),
-    "title": ("2455b19d-87cc-419f-a0ce-d2a0643979e4.png",
-              "c98cefd0b6848582f48de63cf47acb275eaed65c35fcf9e5b7794e3ec0d98a96"),
+    "front": ("e9996a26-b797-4636-9231-170cfd038d81.jpg",
+              "f6ab70cc7c7c41d6f0eb5033204425c5bc12c159e35200f1bd811b8c861ab531"),
+    "background": ("642a227f-81e6-46ad-b19e-a599eb7b17d9.jpg",
+                   "ff11d48b71fa5ce1a8c76a58aabc051fb7d121f236ad2923c8afcc5e8840321c"),
+    "logo": ("f43a05ca-e941-4d71-91d7-25b4adbf0dc9.png",
+             "b1d1b5acf7725b2589b8f86f3679ef4e0d3d4092299d6fcac1c90e6055c95bd7"),
     "back": ("0fbe9c68-ec5d-4349-b126-d3d09b12c22f.jpg",
              "4031639b2a11a67d96bf8755015041b805d73005300930b11174e74775d3ee31"),
 }
 NEEDS = {"omni360": ("front", "background", "logo"), "aurora": tuple(SOURCES)}
-FRONT_TOP = 57  # below the PlayStation band of the front cover
+SCENE = (128, 72, 1152, 648)  # the background without its black bars and most of its blurred sides
 
 
 class Failure(Exception):
@@ -113,15 +111,38 @@ def saved(image, kind, **options):
     return out.getvalue()
 
 
-def omni360_files(files):
+def opened(files):
     Image = pillow()
-    front = Image.open(files["front"]).convert("RGB")
-    front = front.crop((0, FRONT_TOP, front.width, front.height))  # Omni360 draws its own band
-    background = Image.open(files["background"]).convert("RGB")
+    art = {name: Image.open(path).convert("RGBA" if name == "logo" else "RGB") for name, path in files.items()}
+    art["logo"].paste((0, 0, 0, 0), (1830, 1830, 1848, 1848))  # a speck below the letters
+    art["logo"] = trimmed(art["logo"])
+    return art
+
+
+def screen(art):
+    return art["background"].crop(SCENE).resize((1280, 720), smooth())
+
+
+def outlined(logo, w):
+    """The logo is black: a white edge keeps it readable on dark pictures."""
+    from PIL import ImageFilter
+    Image = pillow()
+    edge = max(1, round(w / 120))
+    black = widen(logo, w - 4 * edge).getchannel("A")
+    alpha = Image.new("L", (w, black.height + 4 * edge))
+    alpha.paste(black, (2 * edge, 2 * edge))
+    image = Image.new("RGBA", alpha.size, (255, 255, 255, 0))
+    image.putalpha(alpha.filter(ImageFilter.MaxFilter(2 * edge + 1)).filter(ImageFilter.GaussianBlur(edge / 3)))
+    image.paste((0, 0, 0, 255), (0, 0), alpha)
+    return image
+
+
+def omni360_files(files):
+    art = opened(files)
     return {
-        f"CustomCovers/{TITLE}.jpg": saved(fit(front, 418, 512), "JPEG", quality=95, subsampling=0),
-        f"CustomArt/{TITLE}.bg.jpg": saved(background.resize((1280, 720), smooth()), "JPEG", quality=92, subsampling=0),
-        f"CustomArt/{TITLE}.logo.png": saved(widen(trimmed(Image.open(files["logo"]).convert("RGBA")), 600), "PNG"),
+        f"CustomCovers/{TITLE}.jpg": saved(fit(art["front"], 418, 512), "JPEG", quality=95, subsampling=0),
+        f"CustomArt/{TITLE}.bg.jpg": saved(screen(art), "JPEG", quality=92, subsampling=0),
+        f"CustomArt/{TITLE}.logo.png": saved(outlined(art["logo"], 600), "PNG"),
     }
 
 
@@ -153,41 +174,34 @@ def full_cover(art):
     back = widen(art["back"], 429)
     cover.paste(back, (0, (600 - back.height) // 2))
     cover.paste(band(159, 43, False).rotate(-90, expand=True), (429, 0))
-    title = widen(art["title"], 400).rotate(-math.degrees(math.atan(.265)), expand=True, resample=Image.BICUBIC)
+    title = Image.new("RGBA", art["logo"].size, (255, 255, 255, 0))
+    title.putalpha(art["logo"].getchannel("A"))
+    title = widen(title, 400).rotate(-math.degrees(math.atan(.265)), expand=True, resample=Image.BICUBIC)
     title = widen(trimmed(title), 190)
     title = title.resize((title.width, min(title.height, 36)), smooth()).rotate(-90, expand=True)
     cover.paste(title, (429 + (43 - title.width) // 2, 300), title)
     cover.paste(band(428, 69, True), (472, 0))
-    cover.paste(fit(art["front"], 428, 531, .5, 0), (472, 69))
+    cover.paste(fit(art["front"], 428, 531), (472, 69))
     return cover
 
 
 def small_icon(art):
-    return fit(art["front"], 64, 64, .5, .45)
+    return fit(art["front"], 64, 64, .5, .3)
 
 
 def banner(art):
-    image = fit(art["background"], 420, 95, .5, .42)
-    logo = widen(art["logo"], 230)
-    image.paste(logo, (175, (95 - logo.height) // 2), logo)
+    image = art["background"].crop((320, 330, 1204, 530)).resize((420, 95), smooth())
+    logo = outlined(art["logo"], 160)
+    image.paste(logo, (252, (95 - logo.height) // 2), logo)
     return image
-
-
-def opened(files):
-    Image = pillow()
-    art = {name: Image.open(path).convert("RGBA" if name in ("logo", "title") else "RGB") for name, path in files.items()}
-    art["front"] = art["front"].crop((0, FRONT_TOP, art["front"].width, art["front"].height))
-    art["logo"], art["title"] = trimmed(art["logo"]), trimmed(art["title"])
-    return art
 
 
 def aurora_files(files):
     art = opened(files)
-    background = art["background"].resize((1280, 720), smooth())
     with ProcessPoolExecutor() as pool:
         return {f"GC{TITLE}.asset": asset({2: full_cover(art)}, pool),
                 f"GL{TITLE}.asset": asset({0: small_icon(art), 1: banner(art)}, pool),
-                f"BK{TITLE}.asset": asset({4: background}, pool)}
+                f"BK{TITLE}.asset": asset({4: screen(art)}, pool)}
 
 
 # Aurora's .asset: a 2048-byte header, big endian, then the textures, 4 KB aligned.
