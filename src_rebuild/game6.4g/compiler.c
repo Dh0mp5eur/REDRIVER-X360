@@ -1078,16 +1078,16 @@ char *GetCommandParams(char *dest, const char *params)
 			switch (fparam)
 			{
 				case 0:
-					*(float *)dest = comp_fparam1;
+					*(PACKED_FLOAT *)dest = comp_fparam1;
 					break;
 				case 1:
-					*(float *)dest = comp_fparam2;
+					*(PACKED_FLOAT *)dest = comp_fparam2;
 					break;
 				case 2:
-					*(float *)dest = comp_fparam3;
+					*(PACKED_FLOAT *)dest = comp_fparam3;
 					break;
 				case 3:
-					*(float *)dest = comp_fparam4;
+					*(PACKED_FLOAT *)dest = comp_fparam4;
 					break;
 			}
 

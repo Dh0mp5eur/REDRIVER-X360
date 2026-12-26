@@ -7,6 +7,14 @@
 
 #include "dr_types.h"
 
+// NOTE: [A] a float of the compiled commands: it follows shorts, at any even address, where the Xbox
+// 360's processor can't read or write a float
+#ifdef _MSC_VER
+typedef float PACKED_FLOAT;
+#else
+typedef float PACKED_FLOAT __attribute__((aligned(1)));
+#endif
+
 // EVENT fields the script compiler reuses for the trigger
 #define EVENT_TRIGGER_CELL(ev)	(*(int *)&(ev)->position.vy)	// TRIGGER_CELL: cell number
 #define EVENT_RADIUS_SQR(ev)	((ev)->position.vz)				// TRIGGER_RADIUS: radius squared

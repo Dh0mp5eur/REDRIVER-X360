@@ -632,13 +632,13 @@ int EventSetModel(void)
 
 	commands++;
 
-	main_model->position.vx = *(float *)commands;
+	main_model->position.vx = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
-	main_model->position.vy = *(float *)commands;
+	main_model->position.vy = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
-	main_model->position.vz = *(float *)commands;
+	main_model->position.vz = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
 	main_model->flags &= 4;
@@ -665,13 +665,13 @@ int EventModelTarget(void)
 {
 	commands++;
 
-	main_model->direction.vx = *(float *)commands;
+	main_model->direction.vx = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
-	main_model->direction.vy = *(float *)commands;
+	main_model->direction.vy = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
-	main_model->direction.vz = *(float *)commands;
+	main_model->direction.vz = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
 	main_model->flags = (main_model->flags & ~0x83) | 1;
@@ -840,16 +840,16 @@ int EventModelSpeedCurve(void)
 
 	ends = *commands++;
 
-	pos_x = *(float *)commands;
+	pos_x = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
-	pos_z = *(float *)commands;
+	pos_z = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
-	start_velocity = *(float *)commands;
+	start_velocity = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
-	top_velocity = *(float *)commands;
+	top_velocity = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
 	main_model->flags &= ~0x80;
@@ -928,13 +928,13 @@ int EventModelMoveto(void)
 
 	velocity = main_model->velocity;
 
-	target_x = *(float *)commands;
+	target_x = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
-	target_y = *(float *)commands;
+	target_y = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
-	target_z = *(float *)commands;
+	target_z = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
 	main_model->flags &= ~0x80;
@@ -1018,7 +1018,7 @@ int EventModelTurn(void)
 
 	command = commands++;
 
-	radius = *(float *)commands;
+	radius = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
 	quarter = *commands++;
@@ -1107,7 +1107,7 @@ int EventModelMove(void)
 {
 	commands++;
 
-	main_model->velocity = *(float *)commands;
+	main_model->velocity = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
 	main_model->field_28 = *(int *)commands;
@@ -1139,7 +1139,7 @@ int EventModelVelocity(void)
 {
 	commands++;
 
-	main_model->velocity = *(float *)commands;
+	main_model->velocity = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
 	return 1;
@@ -1159,10 +1159,10 @@ int EventModelSlow(void)
 
 	commands++;
 
-	min_velocity = *(float *)commands;
+	min_velocity = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
-	step = *(float *)commands;
+	step = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
 	main_model->velocity = main_model->velocity - step;
@@ -1192,10 +1192,10 @@ int EventModelSpeed(void)
 
 	commands++;
 
-	max_velocity = *(float *)commands;
+	max_velocity = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
-	step = *(float *)commands;
+	step = *(PACKED_FLOAT *)commands;
 	commands += 2;
 
 	main_model->velocity = step + main_model->velocity;
