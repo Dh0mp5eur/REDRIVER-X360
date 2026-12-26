@@ -347,7 +347,9 @@ void alBufferData(ALuint name, ALenum format, const ALvoid *data, ALsizei size, 
 	int channels = 1, bytes = 1;
 
 	trace_call('s', "alBufferData", 3, v, 0, NULL);
-	if (format == AL_FORMAT_MONO16 || format == AL_FORMAT_STEREO16)
+	if (format == AL_FORMAT_STEREO_FLOAT32)
+		trace_data('s', "samples", data, 4, size / 4);
+	else if (format == AL_FORMAT_MONO16 || format == AL_FORMAT_STEREO16)
 		trace_data('s', "samples", data, 2, size / 2);
 	else
 		trace_data('s', "samples", data, 1, size);

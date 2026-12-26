@@ -16,6 +16,7 @@ for n in le be; do
   for f in "$SRC"/*; do
     case "${f##*/}" in
       [Ll]evels|[Aa]udio|Music) ln -s "$f" "$run/";;
+      FMVDATA) [ -z "${HOST_FMV:-}" ] || ln -s "$f" "$run/";;	# the videos: HOST_FMV=1
       debug.log) ;;
       *) cp -r "$f" "$run/";;
     esac

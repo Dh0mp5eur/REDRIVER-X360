@@ -74,8 +74,12 @@ const char *SDL_JoystickNameForIndex(int i) { return ""; }
 SDL_JoystickID SDL_JoystickGetDeviceInstanceID(int i) { return -1; }
 SDL_JoystickID SDL_JoystickInstanceID(SDL_Joystick *j) { return -1; }
 int SDL_JoystickIsHaptic(SDL_Joystick *j) { return 0; }
-int SDL_GameControllerAddMappingsFromRW(SDL_RWops *rw, int freerw) { return 0; }
-SDL_RWops *SDL_RWFromFile(const char *file, const char *mode) { return NULL; }
+int SDL_GameControllerAddMappingsFromRW(SDL_RWops *rw, int freerw)
+{
+	if (rw && freerw)
+		fclose((FILE *)rw);	/* common/wav.c */
+	return 0;
+}
 SDL_GameController *SDL_GameControllerOpen(int i) { return host_pad() ? DUMMY : NULL; }
 void SDL_GameControllerClose(SDL_GameController *c) {}
 const char *SDL_GameControllerName(SDL_GameController *c) { return ""; }
@@ -214,8 +218,6 @@ int SDL_CondWait(SDL_cond *c, SDL_mutex *m) { host_run_threads(1); return 0; }
 int SDL_AtomicSet(SDL_atomic_t *a, int v) { int old = a->value; a->value = v; return old; }
 int SDL_AtomicGet(SDL_atomic_t *a) { return a->value; }
 
-SDL_AudioSpec *SDL_LoadWAV_RW(SDL_RWops *src, int freesrc, SDL_AudioSpec *spec, Uint8 **buf, Uint32 *len) { return NULL; }
-void SDL_FreeWAV(Uint8 *buf) {}
 int SDL_strcasecmp(const char *a, const char *b) { return strcasecmp(a, b); }
 size_t SDL_strlcpy(char *dst, const char *src, size_t size) { return (size_t)snprintf(dst, size, "%s", src); }
 void SDL_GL_GetDrawableSize(SDL_Window *w, int *width, int *height) { host_size(width, height); }

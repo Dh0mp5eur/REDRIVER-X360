@@ -9,7 +9,7 @@ set(PORT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
 # The .xex and its log take the target's name: default.xex, default.log.
 add_executable(default ${GAME_SOURCES} system_xenon.c files_xenon.c audio_xenon.c
-  ${PORT}/audio/al_mix.c ${PORT}/common/text.c
+  ${PORT}/audio/al_mix.c ${PORT}/common/text.c ${PORT}/common/wav.c
   ${PORT}/render/glide_vk.c ${PORT}/render/gpu_vk.c ${SHADER_DIR}/glide_shaders.c)
 target_include_directories(default PRIVATE ${GAME_INCLUDES} ${PORT}/common ${PORT}/audio ${PORT}/render ${PORT}/host/stubs
   ${SHADER_DIR} ${VULKAN}/include ${VULKAN}/third_party/vulkan-headers/include)

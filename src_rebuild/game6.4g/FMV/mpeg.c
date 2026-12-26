@@ -27,6 +27,7 @@
 
 #include "D3DGlide/glide_gl.h"
 #include "eax/alsound.h"
+#include "debug.h"
 #include "FMV/mpeg.h"
 
 // Decoded this far ahead of the picture. 1152 samples of 32 to 48 kHz are 24 to 36 ms, so there are
@@ -50,6 +51,9 @@ static unsigned char *mpeg_frame;
 static int mpeg_new_frame;
 static int mpeg_rate;
 static Uint64 mpeg_last_time;
+// [A] for the log at the end of a video: does the decoding keep up with its pictures?
+static int mpeg_pictures;
+static double mpeg_longest, mpeg_decoding, mpeg_played;
 
 static float silence[2 * MAX_SAMPLE_RATE / 5];	// [A] AUDIO_LEAD_TIME, as integers for gcc
 
@@ -107,6 +111,7 @@ static void DecodedVideo(plm_t *plm, plm_frame_t *frame, void *user)
 {
 	plm_frame_to_bgra(frame, mpeg_frame, frame->width * 4);
 	mpeg_new_frame = 1;
+	mpeg_pictures++;
 }
 
 static void QueueAudio(const void *data, int size)
@@ -183,6 +188,8 @@ int MpegOpen(const char *filename)
 	}
 
 	mpeg_new_frame = 0;
+	mpeg_pictures = 0;
+	mpeg_longest = mpeg_decoding = mpeg_played = 0.0;
 	mpeg_last_time = SDL_GetPerformanceCounter();
 
 	return 1;
@@ -200,6 +207,14 @@ void MpegClose(void)
 
 		plm_destroy(mpeg);
 		mpeg = NULL;
+
+		{
+			char line[128];
+
+			sprintf(line, "video: %d pictures in %d ms, decoding %d ms, at most %d us a step", mpeg_pictures,
+				(int)(mpeg_played * 1000.0), (int)(mpeg_decoding * 1000.0), (int)(mpeg_longest * 1000000.0));
+			LogQuick(line);
+		}
 	}
 
 	free(mpeg_frame);
@@ -248,6 +263,16 @@ int MpegStep(void)
 		elapsed = MAX_STEP_TIME;
 
 	plm_decode(mpeg, elapsed);
+
+	{
+		const double took = (double)(SDL_GetPerformanceCounter() - now) / (double)SDL_GetPerformanceFrequency();
+
+		mpeg_played += elapsed;
+		mpeg_decoding += took;
+
+		if (took > mpeg_longest)
+			mpeg_longest = took;
+	}
 
 	if (audio)
 	{

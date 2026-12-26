@@ -385,7 +385,12 @@ int SDL_GameControllerRumble(SDL_GameController *c, Uint16 low, Uint16 high, Uin
 	return 0;
 }
 
-int SDL_GameControllerAddMappingsFromRW(SDL_RWops *rw, int freerw) { return 0; }
+int SDL_GameControllerAddMappingsFromRW(SDL_RWops *rw, int freerw)
+{
+	if (rw && freerw)
+		fclose((FILE *)rw);	/* common/wav.c */
+	return 0;
+}
 int SDL_JoystickIsHaptic(SDL_Joystick *j) { return 0; }
 SDL_Haptic *SDL_HapticOpenFromJoystick(SDL_Joystick *j) { return NULL; }
 void SDL_HapticClose(SDL_Haptic *h) {}
@@ -485,6 +490,3 @@ void SDL_AddEventWatch(SDL_EventFilter filter, void *data) {}
 
 int SDL_AtomicSet(SDL_atomic_t *a, int v) { return __atomic_exchange_n(&a->value, v, __ATOMIC_SEQ_CST); }
 int SDL_AtomicGet(SDL_atomic_t *a) { return __atomic_load_n(&a->value, __ATOMIC_SEQ_CST); }
-SDL_RWops *SDL_RWFromFile(const char *file, const char *mode) { return NULL; }
-SDL_AudioSpec *SDL_LoadWAV_RW(SDL_RWops *src, int freesrc, SDL_AudioSpec *spec, Uint8 **buf, Uint32 *len) { return NULL; }
-void SDL_FreeWAV(Uint8 *buf) {}

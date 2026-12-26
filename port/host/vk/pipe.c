@@ -17,7 +17,7 @@ static void words(const void *data, int count)
 	if (fwrite(data, 4, count, s_out) != (size_t)count)
 		_exit(5);
 }
-#define SEND(...) do { int w[] = { __VA_ARGS__ }; words(w, sizeof(w) / 4); } while (0)
+#define SEND(...) do { int sent[] = { __VA_ARGS__ }; words(sent, sizeof(sent) / 4); } while (0)
 
 static void reply(void *data, int bytes)
 {
