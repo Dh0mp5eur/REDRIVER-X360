@@ -142,7 +142,7 @@ def omni360_files(files):
     return {
         f"CustomCovers/{TITLE}.jpg": saved(fit(art["front"], 418, 512), "JPEG", quality=95, subsampling=0),
         f"CustomArt/{TITLE}.bg.jpg": saved(screen(art), "JPEG", quality=92, subsampling=0),
-        f"CustomArt/{TITLE}.logo.png": saved(outlined(art["logo"], 600), "PNG"),
+        f"CustomArt/{TITLE}.logo.png": saved(widen(art["logo"], 600), "PNG"),
     }
 
 

@@ -156,7 +156,7 @@ def sending(work):
     check(seen.keys() == wanted.keys() and max(off.values()) < 7, f"Aurora's pictures decode right, off by {off}")
     omni = b.root / "Hdd1/Apps/Omni360"
     sizes = [Image.open(omni / p).size for p in (f"CustomCovers/{T}.jpg", f"CustomArt/{T}.bg.jpg", f"CustomArt/{T}.logo.png")]
-    check(sizes == [(418, 512), (1280, 720), (600, 273)], "Omni360's pictures have the right sizes", sizes)
+    check(sizes == [(418, 512), (1280, 720), (600, 262)], "Omni360's pictures have the right sizes", sizes)
     code, out = b.run("both")
     check(code == 0 and not b.ftp.writes, "a second time: nothing to send", out)
 
