@@ -16,6 +16,7 @@
 #include "general.h"
 #include "glaunch.h"
 #include "handling.h"
+#include "frontend/config.h"
 #include "map.h"
 #include "motion_c.h"
 #include "pedest.h"
@@ -31,7 +32,7 @@ extern int fc, gc;
 extern int PolySizes[56];
 
 static FILE *s_file;
-static int s_dump;
+static int s_dump, s_saves;
 static unsigned s_draw = 2166136261u, s_draws, s_tex = 2166136261u, s_snd = 2166136261u;
 
 int trace_on;
@@ -83,12 +84,13 @@ static unsigned fields(const void *data, int size, int count, const char *layout
 
 __attribute__((constructor)) static void init(void)
 {
-	const char *name = getenv("HOST_TRACE"), *dump = getenv("HOST_DUMP");
+	const char *name = getenv("HOST_TRACE"), *dump = getenv("HOST_DUMP"), *save = getenv("HOST_SAVES");
 
 	if (name && !(s_file = fopen(name, "w")))
 		exit(2);
 	trace_on = s_file != NULL;
 	s_dump = dump ? atoi(dump) : -1;
+	s_saves = save ? atoi(save) : -1;
 }
 
 /* A call to the display ('d'), a texture upload ('t') or the sound ('s'): its numbers. */
@@ -185,6 +187,34 @@ static void level(void)
 	fprintf(s_file, " motion %d %08x\n", num_objects, h);
 }
 
+/* HOST_SAVES=<frame>: writes every kind of save, reads it back and writes it again. */
+static void saves(void)
+{
+	char name[64] = "ABC";
+	int r[9];
+
+	UpdateSavedGame(0, name);
+	r[0] = LoadSavedGame(0);
+	r[1] = CheckSaveGame(0, name);
+	UpdateSavedGame(1, name);
+	r[2] = CheckSaveGame(1, name);
+	r[3] = UpdateSavedReplay(0, "DEF");
+	r[4] = CheckReplay(0, name);
+	r[5] = RestoreReplayReal(0);
+	r[6] = UpdateSavedReplay(1, name);
+	UpdateSavedOptions();
+	r[7] = LoadSavedOptions();
+	UpdateSavedOptions();
+	UpdateSavedScores();
+	LoadSavedScores();
+	UpdateSavedScores();
+	r[8] = CheckReplay(1, name);
+	fprintf(s_file, "saves");
+	for (int i = 0; i < 9; i++)
+		fprintf(s_file, " %d", r[i]);
+	fprintf(s_file, " %s\n", name);
+}
+
 void trace_frame(unsigned frame, const void *lfb, int pixels, int depth)
 {
 	const CAR_DATA *cp = &car_data[0];
@@ -192,6 +222,8 @@ void trace_frame(unsigned frame, const void *lfb, int pixels, int depth)
 	if (!trace_on)
 		return;
 	level();
+	if ((int)frame == s_saves)
+		saves();
 	if (lfb)
 		trace_data('d', "lfb", lfb, depth / 8, pixels);
 	fprintf(s_file, "%u %u level %d mode %d game %d count %d pos %d %d %d rnd %08x cars %08x civ %08x cops %08x ped %d %08x cam %08x draw %u %08x tex %08x snd %08x\n",

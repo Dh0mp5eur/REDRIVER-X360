@@ -11,5 +11,6 @@ export HOST_KEYS="200:left 260:left 320:left 420:return 540:return 660:return 78
 "$T/../host/run.sh" "$n" || exit 1
 last="$(grep '^host: frame' "$RUN/$n.log" | tail -n 1)"
 echo "$last"
-awk -v l="$last" 'BEGIN { split(l, a, "player "); split(a[2], p, " "); exit !(p[1] > 100000) }' &&
+awk -v l="$last" 'BEGIN { split(l, a, "player "); split(a[2], p, " "); # it starts at z 6699392
+	exit !(p[3] > 0 && p[3] < 6600000) }' &&
 	echo "$n: OK" || { echo "$n: FAIL, the car did not move"; exit 1; }
