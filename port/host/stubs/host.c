@@ -184,10 +184,17 @@ static void shot(const unsigned char *lfb, int width, int height, int depth)
 	fclose(f);
 }
 
+void SetGraphicsLevel(int level, int keepDensity);
+
 void host_frame(const void *lfb, int width, int height, int depth)
 {
+	/* before the level is loaded; the options come from OpenDevice's time */
+	const char *detail = getenv("HOST_DETAIL");
+
 	s_frame++;
 	host_advance(20);
+	if (detail && s_frame <= 3)
+		SetGraphicsLevel(atoi(detail), 0);
 
 	if (lfb && host_shot_wanted(s_frame))
 		shot(lfb, width, height, depth);

@@ -5,6 +5,7 @@
 B="$(cd "$(dirname "$0")" && pwd)"
 [ $# = 0 ] && set -- menu day night weather other
 builds="${BUILDS:-vk be gl}"
+export HOST_DETAIL="${HOST_DETAIL:-3}"	# everything the game can draw
 drive="5-9999:apostrophe 150-190:z 260-300:x 380-420:z 480-500:slash"
 menu="200:left 260:left 320:left 420:return 540:return 660:return 780:return 1100-9999:apostrophe"
 {

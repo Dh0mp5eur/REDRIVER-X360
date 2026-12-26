@@ -42,6 +42,7 @@ int main(void)
 	/* what gpu_vk.c prints goes with the errors */
 	s_out = fdopen(dup(1), "wb");
 	dup2(2, 1);
+	setvbuf(stdout, NULL, _IOLBF, 0);
 	s_swap = word() != 1;
 	for (;;)
 		switch (n = word())
@@ -64,6 +65,9 @@ int main(void)
 
 				n = word(); words(position, n * 4); words(colour, n * 4);
 				gpu_set_lamps(n, position, colour);
+				static int most;	/* tells that the lamps are tried */
+				if (n > most)
+					fprintf(stderr, "[render] picture %d: %d lamps\n", shown, most = n);
 				break;
 			}
 			case PIPE_DRAW:
