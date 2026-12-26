@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "dr_globals.h"
 #include "input.h"
 #include "shell.h"
@@ -932,8 +933,8 @@ void MakeRoadMapBMP(char *filename, short *map_data, int width, int height)
 		}
 	}
 
-	*(int *)&bmphdr[18] = width;
-	*(int *)&bmphdr[22] = height;
+	SetLE32(&bmphdr[18], width);
+	SetLE32(&bmphdr[22], height);
 
 	f = fopen(filename, "wb");
 
@@ -1433,8 +1434,8 @@ void SaveScreenShot(void)
 		}
 	}
 
-	*(short *)&bmp24hdr[18] = display_width;
-	*(short *)&bmp24hdr[22] = display_height;
+	SetLE16(&bmp24hdr[18], display_width);
+	SetLE16(&bmp24hdr[22], display_height);
 
 	sprintf(name, "PIC_%#04d.BMP", grabnum);
 

@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "motion_c.h"
 #include "dr_globals.h"
 #include "asmmath.h"
@@ -97,6 +98,9 @@ int LoadMCDFile(char *filename, char *data, int startCut, int endCut)
 	DriverFRead(&save_mode, 4, 1, fp);
 	DriverFRead(&num_objects, 4, 1, fp);
 	DriverFRead(&num_frames, 4, 1, fp);
+	SwapLE32(&save_mode, 1);
+	SwapLE32(&num_objects, 1);
+	SwapLE32(&num_frames, 1);
 
 	if (save_mode)
 	{
@@ -106,6 +110,7 @@ int LoadMCDFile(char *filename, char *data, int startCut, int endCut)
 		for (i = 0; i < num_objects; i++, bone++)
 		{
 			DriverFRead(&len, 12, 1, fp);
+			SwapLE32(&len, 3);
 
 			bone->vx = len.vx;
 			bone->vy = len.vy;
@@ -126,6 +131,7 @@ int LoadMCDFile(char *filename, char *data, int startCut, int endCut)
 	for (i = 0; i < num_frames; i++)
 	{
 		DriverFRead(&pos, 12, 1, fp);
+		SwapLE32(&pos, 3);
 
 		if ((startCut != 0 && i < startCut) || (endCut != 0 && i >= num_frames - (endCut + startCut)))
 		{
@@ -152,6 +158,7 @@ int LoadMCDFile(char *filename, char *data, int startCut, int endCut)
 			for (j = 0; j < num_objects; j++, quat++)
 			{
 				DriverFRead(rot, 16, 1, fp);
+				SwapLE32(rot, 4);
 
 				quat->v.vx = rot[0];
 				quat->v.vy = rot[1];

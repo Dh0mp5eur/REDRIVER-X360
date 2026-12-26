@@ -37,6 +37,7 @@
 
 #define STB_VORBIS_HEADER_ONLY
 #include "stb/stb_vorbis.c"
+#include "dr_endian.h"
 
 #include "eax/alstream.h"
 
@@ -180,6 +181,9 @@ int CWaveStream::Read(void *out, int frames)
 
 	count = (int)fread(out, frameSize, frames, m_file);
 	m_remaining -= count * frameSize;
+
+	if (bits == 16)
+		SwapLE16(out, count * frameSize / 2);
 
 	return count;
 }

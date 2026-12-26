@@ -86,3 +86,9 @@ int __wrap_mkdir(const char *name, mode_t mode)
 
 	return __real_mkdir(resolve(name, path, sizeof(path)), mode);
 }
+
+/* What the PowerPC compiler calls instead (64 bit file offsets by default). */
+FILE *__wrap_fopen64(const char *name, const char *mode)
+{
+	return __wrap_fopen(name, mode);
+}

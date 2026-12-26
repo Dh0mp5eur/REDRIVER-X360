@@ -20,6 +20,7 @@ set(GAME_INCLUDES ${CMAKE_CURRENT_LIST_DIR}/compat ${CASE_DIR} ${SRC}/game6.4g $
 set(GAME_DEFINITIONS SDL_MAIN_HANDLED NDEBUG)
 # -funsigned-char: as the original build (the opposite of Driver 2).
 # -frounding-math -ffp-contract=off: the game rounds toward zero (asmmath.c).
-set(GAME_OPTIONS -fpermissive -w -funsigned-char -fcommon -fno-strict-aliasing -fwrapv
+# -ftrivial-auto-var-init=zero: the game draws and computes with a few locals it never sets.
+set(GAME_OPTIONS -ftrivial-auto-var-init=zero -fpermissive -w -funsigned-char -fcommon -fno-strict-aliasing -fwrapv
   -Wno-multichar -frounding-math -ffp-contract=off
   "SHELL:-include ${CMAKE_CURRENT_LIST_DIR}/compat/compat.h")

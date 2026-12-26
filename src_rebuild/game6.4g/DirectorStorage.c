@@ -14,6 +14,7 @@
 #include <stdio.h>
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "Director.h"
 #include "DirectorStorage.h"
 #include "dr_globals.h"
@@ -46,6 +47,8 @@ typedef struct DIRECTOR_CAMERA_V1
 	int unk_1c[4];
 	LONGVECTOR4 position;
 } DIRECTOR_CAMERA_V1;
+
+#define DIRECTOR_CAMERA_LAYOUT	"19i 12i 4h 2i"
 
 // chunk ids (the four characters as they appear in the file)
 #define CHUNK_DIRECTOR			0x504C5244	// "DRLP"
@@ -148,7 +151,7 @@ int ReadDirectorData(FILE *fp)
 
 	start = ftell(fp);
 
-	fread(&header, sizeof(header), 1, fp);
+	ReadLE(&header, sizeof(header), 1, fp, "3i");
 
 	if (header.id == CHUNK_DIRECTOR && header.version == 1)
 	{
@@ -161,7 +164,7 @@ int ReadDirectorData(FILE *fp)
 		{
 			chunk_start = ftell(fp);
 
-			fread(&chunk, sizeof(chunk), 1, fp);
+			ReadLE(&chunk, sizeof(chunk), 1, fp, "3i");
 
 			switch (chunk.id)
 			{
@@ -177,7 +180,7 @@ int ReadDirectorData(FILE *fp)
 				case CHUNK_REPLAY:
 					if (chunk.version == 1)
 					{
-						fread(&num_frames, 4, 1, fp);
+						ReadLE(&num_frames, 4, 1, fp, "i");
 						Director.NumFrames = num_frames;
 					}
 					else
@@ -189,7 +192,7 @@ int ReadDirectorData(FILE *fp)
 				case CHUNK_WAYPOINTS:
 					if (chunk.version == 1)
 					{
-						fread(&num_waypoints, 4, 1, fp);
+						ReadLE(&num_waypoints, 4, 1, fp, "i");
 
 						if (num_waypoints > 0)
 						{
@@ -200,7 +203,7 @@ int ReadDirectorData(FILE *fp)
 							Director.Waypoints = (WAYPOINT *)DebugMalloc(num_waypoints * sizeof(WAYPOINT), __FILE__, __LINE__);
 
 							if (Director.Waypoints)
-								fread(Director.Waypoints, sizeof(WAYPOINT), Director.NumWaypoints, fp);
+								ReadLE(Director.Waypoints, sizeof(WAYPOINT), Director.NumWaypoints, fp, "3i");
 							else
 								Director.NumWaypoints = 0;
 						}
@@ -241,7 +244,7 @@ int WriteDirectorData(FILE *fp)
 	header.version = 1;
 
 	// NOTE: the size is written uninitialised here and patched below, as in the original
-	fwrite(&header, sizeof(header), 1, fp);
+	WriteLE(&header, sizeof(header), 1, fp, "3i");
 
 	WriteReplayDirectorData(fp);
 	WriteReplayWaypointData(fp);
@@ -252,7 +255,7 @@ int WriteDirectorData(FILE *fp)
 	header.size = end - start;
 
 	fseek(fp, start, SEEK_SET);
-	fwrite(&header, sizeof(header), 1, fp);
+	WriteLE(&header, sizeof(header), 1, fp, "3i");
 
 	return fseek(fp, end, SEEK_SET);
 }
@@ -270,14 +273,14 @@ int WriteReplayWaypointData(FILE *fp)
 	chunk.id = CHUNK_WAYPOINTS;
 	chunk.version = 1;
 
-	fwrite(&chunk, sizeof(chunk), 1, fp);
+	WriteLE(&chunk, sizeof(chunk), 1, fp, "3i");
 
 	num_waypoints = Director.NumWaypoints;
 
-	fwrite(&num_waypoints, 4, 1, fp);
+	WriteLE(&num_waypoints, 4, 1, fp, "i");
 
 	if (num_waypoints)
-		fwrite(Director.Waypoints, sizeof(WAYPOINT), num_waypoints, fp);
+		WriteLE(Director.Waypoints, sizeof(WAYPOINT), num_waypoints, fp, "3i");
 
 	end = ftell(fp);
 
@@ -285,7 +288,7 @@ int WriteReplayWaypointData(FILE *fp)
 
 	chunk.size = end - start;
 
-	fwrite(&chunk, sizeof(chunk), 1, fp);
+	WriteLE(&chunk, sizeof(chunk), 1, fp, "3i");
 
 	return fseek(fp, end, SEEK_SET);
 }
@@ -304,14 +307,14 @@ int WriteReplayCameraData(FILE *fp)
 	chunk.id = CHUNK_CAMERAS;
 	chunk.version = 2;
 
-	fwrite(&chunk, sizeof(chunk), 1, fp);
+	WriteLE(&chunk, sizeof(chunk), 1, fp, "3i");
 
 	num_cameras = Director.NumCameras;
 
-	fwrite(&num_cameras, 4, 1, fp);
+	WriteLE(&num_cameras, 4, 1, fp, "i");
 
 	for (i = 0; i < Director.NumCameras; i++)
-		fwrite(Director.CameraList[i], sizeof(DIRECTOR_CAMERA), 1, fp);
+		WriteLE(Director.CameraList[i], sizeof(DIRECTOR_CAMERA), 1, fp, DIRECTOR_CAMERA_LAYOUT);
 
 	end = ftell(fp);
 
@@ -319,7 +322,7 @@ int WriteReplayCameraData(FILE *fp)
 
 	chunk.size = end - start;
 
-	fwrite(&chunk, sizeof(chunk), 1, fp);
+	WriteLE(&chunk, sizeof(chunk), 1, fp, "3i");
 
 	return fseek(fp, end, SEEK_SET);
 }
@@ -334,11 +337,11 @@ size_t WriteReplayDirectorData(FILE *fp)
 	chunk.version = 1;
 	chunk.size = sizeof(chunk) + 4;
 
-	fwrite(&chunk, sizeof(chunk), 1, fp);
+	WriteLE(&chunk, sizeof(chunk), 1, fp, "3i");
 
 	num_frames = Director.NumFrames;
 
-	return fwrite(&num_frames, 4, 1, fp);
+	return WriteLE(&num_frames, 4, 1, fp, "i");
 }
 
 // [0x4cb4be] [D]
@@ -349,7 +352,7 @@ void ReadReplayCameraData(FILE *fp)
 	int num_cameras;
 	int i;
 
-	fread(&num_cameras, 4, 1, fp);
+	ReadLE(&num_cameras, 4, 1, fp, "i");
 
 	if (!num_cameras)
 		return;
@@ -379,7 +382,7 @@ void ReadReplayCameraData(FILE *fp)
 			return;
 		}
 
-		fread(list[i], sizeof(DIRECTOR_CAMERA), 1, fp);
+		ReadLE(list[i], sizeof(DIRECTOR_CAMERA), 1, fp, DIRECTOR_CAMERA_LAYOUT);
 	}
 
 	DestroyCameras();
@@ -398,7 +401,7 @@ void ReadReplayCameraDataV1(FILE *fp)
 	int num_cameras;
 	int i;
 
-	fread(&num_cameras, 4, 1, fp);
+	ReadLE(&num_cameras, 4, 1, fp, "i");
 
 	if (!num_cameras)
 		return;
@@ -429,7 +432,7 @@ void ReadReplayCameraDataV1(FILE *fp)
 			return;
 		}
 
-		fread(&old, sizeof(old), 1, fp);
+		ReadLE(&old, sizeof(old), 1, fp, "15i");
 
 		ClearMem(camera, sizeof(DIRECTOR_CAMERA));
 
@@ -478,7 +481,7 @@ void SaveWaypoints(int frame)
 	waypoint.x = (car_data[0].location.vx / 1500) * 1500;
 	waypoint.z = (car_data[0].location.vz / 1500) * 1500;
 
-	fwrite(&waypoint, sizeof(waypoint), 1, fp);
+	WriteLE(&waypoint, sizeof(waypoint), 1, fp, "3i");
 
 	iNumWaypoints++;
 
@@ -526,7 +529,7 @@ int LoadWaypoints(void)
 		Director.NumWaypoints = (unsigned int)(end - start) / sizeof(WAYPOINT);
 		Director.Waypoints = waypoints;
 
-		fread(waypoints, end - start, 1, fp);
+		ReadLE(waypoints, sizeof(WAYPOINT), Director.NumWaypoints, fp, "3i");
 	}
 
 	fclose(fp);

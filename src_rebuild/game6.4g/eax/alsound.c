@@ -29,6 +29,7 @@
 #include <AL/efx-presets.h>
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "dr_globals.h"
 #include "eax/alstream.h"
 #include "debug.h"
@@ -620,7 +621,7 @@ static int ReadWaveData(const char *wave, int size, const char **fmt, const char
 
 	while (pos + 8 <= size)
 	{
-		length = *(const int *)(wave + pos + 4);
+		length = (int)GetLE32(wave + pos + 4);
 		pos += 8;
 
 		if (length < 0 || length > size - pos)
@@ -692,7 +693,7 @@ int OpenAL_LoadSoundBuffer(int sample, char *filename)
 	fread(buffer, 1, size, f);
 	fclose(f);
 
-	frequency = *(int *)(buffer + 28);
+	frequency = (int)GetLE32(buffer + 28);
 
 	if (!ReadWaveData(buffer, size, &fmt, &data, &dataSize))
 	{
@@ -700,18 +701,21 @@ int OpenAL_LoadSoundBuffer(int sample, char *filename)
 		return -1;
 	}
 
-	channels = *(const unsigned short *)(fmt + 2);
-	bits = *(const unsigned short *)(fmt + 14);
+	channels = GetLE16(fmt + 2);
+	bits = GetLE16(fmt + 14);
 
-	if (*(const unsigned short *)fmt != 1 || channels != 1 || (bits != 8 && bits != 16))
+	if (GetLE16(fmt) != 1 || channels != 1 || (bits != 8 && bits != 16))
 	{
 		DebugFree(buffer);
 		return -1;
 	}
 
+	if (bits == 16)
+		SwapLE16((void *)data, dataSize / 2);
+
 	format = bits == 8 ? AL_FORMAT_MONO8 : AL_FORMAT_MONO16;
 
-	SoundBuffers[sample].rate = *(const int *)(fmt + 4);
+	SoundBuffers[sample].rate = GetLE32(fmt + 4);
 
 	alGetError();
 	alGenBuffers(1, &SoundBuffers[sample].buffer);

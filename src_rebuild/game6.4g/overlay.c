@@ -18,6 +18,7 @@
 #include <stdlib.h>
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "overlay.h"
 #include "dr_globals.h"
 #include "D3DGlide/glide_ptrs.h"
@@ -469,6 +470,7 @@ void LoadLevelMap(void)
 	{
 		DriverFRead(&file_header, 14, 1, fp);
 		DriverFRead(&info_header, 40, 1, fp);
+		SwapLEFields(&info_header, sizeof(info_header), 1, BITMAPINFOHEADER_LAYOUT);
 		DriverFRead(gPalette[23], 4, 256, fp);
 
 		gPalettePresent[23] = 1;

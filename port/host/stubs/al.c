@@ -3,6 +3,7 @@
 #include <string.h>
 #include <AL/al.h>
 #include <AL/alc.h>
+#include "host.h"
 
 static int s_dummy;
 static ALuint s_names;
@@ -30,7 +31,16 @@ void alGenBuffers(ALsizei n, ALuint *b) { generate(n, b); }
 void alGenSources(ALsizei n, ALuint *s) { generate(n, s); }
 void alDeleteBuffers(ALsizei n, const ALuint *b) {}
 void alDeleteSources(ALsizei n, const ALuint *s) {}
-void alBufferData(ALuint b, ALenum format, const ALvoid *data, ALsizei size, ALsizei freq) {}
+void alBufferData(ALuint b, ALenum format, const ALvoid *data, ALsizei size, ALsizei freq)
+{
+	int v[] = { format, size, freq };
+
+	trace_call('s', "alBufferData", 3, v, 0, NULL);
+	if (format == AL_FORMAT_MONO16 || format == AL_FORMAT_STEREO16)
+		trace_data('s', "samples", data, 2, size / 2);
+	else
+		trace_data('s', "samples", data, 1, size);
+}
 void alBufferiv(ALuint b, ALenum param, const ALint *values) {}
 void alDistanceModel(ALenum model) {}
 void alDopplerFactor(ALfloat v) {}
@@ -38,12 +48,18 @@ void alSpeedOfSound(ALfloat v) {}
 void alListenerf(ALenum p, ALfloat v) {}
 void alListener3f(ALenum p, ALfloat a, ALfloat b, ALfloat c) {}
 void alListenerfv(ALenum p, const ALfloat *v) {}
-void alSourcef(ALuint s, ALenum p, ALfloat v) {}
-void alSource3f(ALuint s, ALenum p, ALfloat a, ALfloat b, ALfloat c) {}
+void alSourcef(ALuint s, ALenum p, ALfloat v) { int i[] = { s, p }; trace_call('s', "alSourcef", 2, i, 1, &v); }
+void alSource3f(ALuint s, ALenum p, ALfloat a, ALfloat b, ALfloat c)
+{
+	int i[] = { s, p };
+	float v[] = { a, b, c };
+
+	trace_call('s', "alSource3f", 2, i, 3, v);
+}
 void alSourcei(ALuint s, ALenum p, ALint v) {}
 void alSource3i(ALuint s, ALenum p, ALint a, ALint b, ALint c) {}
 void alGetSourcei(ALuint s, ALenum p, ALint *v) { *v = p == AL_SOURCE_STATE ? AL_STOPPED : 0; }
-void alSourcePlay(ALuint s) {}
+void alSourcePlay(ALuint s) { int i = s; trace_call('s', "alSourcePlay", 1, &i, 0, NULL); }
 void alSourcePause(ALuint s) {}
 void alSourceStop(ALuint s) {}
 void alSourceRewind(ALuint s) {}

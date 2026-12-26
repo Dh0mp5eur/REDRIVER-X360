@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "debug.h"
 #include "dr_globals.h"
 #include "dr_scores.h"
@@ -84,6 +85,8 @@ void InitialiseHighScores(void)
 		HighScores.CarnageScores[i] = CarnageScores[i];
 }
 
+#define HIGHSCORE_LAYOUT	"i 12b i 6i"
+
 // [0x51ee27] [D]
 int LoadHighScores(FILE *f)
 {
@@ -92,16 +95,16 @@ int LoadHighScores(FILE *f)
 
 	start = ftell(f);
 
-	fread(header, sizeof(header), 1, f);
+	ReadLE(header, sizeof(header), 1, f, "4i");
 
 	if (header[0] == HIGHSCORE_IDENT && header[3] == HIGHSCORE_VERSION)
 	{
-		fread(CheckpointScores, sizeof(HIGHSCORE_DATA), 40, f);
-		fread(TrailblazerScores, sizeof(HIGHSCORE_DATA), 40, f);
-		fread(SurvivalScores, sizeof(HIGHSCORE_DATA), 20, f);
-		fread(DirtTrackScores, sizeof(HIGHSCORE_DATA), 20, f);
-		fread(CarnageScores, sizeof(HIGHSCORE_DATA), 20, f);
-		fread(BestLapScores, sizeof(HIGHSCORE_DATA), 4, f);
+		ReadLE(CheckpointScores, sizeof(HIGHSCORE_DATA), 40, f, HIGHSCORE_LAYOUT);
+		ReadLE(TrailblazerScores, sizeof(HIGHSCORE_DATA), 40, f, HIGHSCORE_LAYOUT);
+		ReadLE(SurvivalScores, sizeof(HIGHSCORE_DATA), 20, f, HIGHSCORE_LAYOUT);
+		ReadLE(DirtTrackScores, sizeof(HIGHSCORE_DATA), 20, f, HIGHSCORE_LAYOUT);
+		ReadLE(CarnageScores, sizeof(HIGHSCORE_DATA), 20, f, HIGHSCORE_LAYOUT);
+		ReadLE(BestLapScores, sizeof(HIGHSCORE_DATA), 4, f, HIGHSCORE_LAYOUT);
 
 		return 1;
 	}
@@ -120,14 +123,14 @@ int SaveHighScores(FILE *f)
 	header[2] = 0;
 	header[3] = HIGHSCORE_VERSION;
 
-	fwrite(header, sizeof(header), 1, f);
+	WriteLE(header, sizeof(header), 1, f, "4i");
 
-	fwrite(CheckpointScores, sizeof(HIGHSCORE_DATA), 40, f);
-	fwrite(TrailblazerScores, sizeof(HIGHSCORE_DATA), 40, f);
-	fwrite(SurvivalScores, sizeof(HIGHSCORE_DATA), 20, f);
-	fwrite(DirtTrackScores, sizeof(HIGHSCORE_DATA), 20, f);
-	fwrite(CarnageScores, sizeof(HIGHSCORE_DATA), 20, f);
-	fwrite(BestLapScores, sizeof(HIGHSCORE_DATA), 4, f);
+	WriteLE(CheckpointScores, sizeof(HIGHSCORE_DATA), 40, f, HIGHSCORE_LAYOUT);
+	WriteLE(TrailblazerScores, sizeof(HIGHSCORE_DATA), 40, f, HIGHSCORE_LAYOUT);
+	WriteLE(SurvivalScores, sizeof(HIGHSCORE_DATA), 20, f, HIGHSCORE_LAYOUT);
+	WriteLE(DirtTrackScores, sizeof(HIGHSCORE_DATA), 20, f, HIGHSCORE_LAYOUT);
+	WriteLE(CarnageScores, sizeof(HIGHSCORE_DATA), 20, f, HIGHSCORE_LAYOUT);
+	WriteLE(BestLapScores, sizeof(HIGHSCORE_DATA), 4, f, HIGHSCORE_LAYOUT);
 
 	return 1;
 }

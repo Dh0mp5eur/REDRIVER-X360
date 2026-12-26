@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "shell.h"
+#include "dr_endian.h"
 #include "dr_time.h"
 #include "chairs.h"
 #include "eax/cdaudio.h"
@@ -896,7 +897,7 @@ void GameExit(void)
 		car_data[0].aacc[1] = 0;
 		car_data[0].aacc[2] = 0;
 
-		fwrite(car_data, 1, sizeof(CAR_DATA), fp);
+		WriteLE(car_data, sizeof(CAR_DATA), 1, fp, CAR_DATA_LAYOUT);
 
 		fclose(fp);
 	}

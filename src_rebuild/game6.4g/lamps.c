@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "general.h"
 #include "lamps.h"
 #include "asmmath.h"
@@ -177,7 +178,7 @@ int ReadLampFileChunk(FILE *file_chunk)
 	int num_cells;
 
 	start = ftell(file_chunk);
-	fread(&lamp_header, sizeof(GAMELAMP_HEADER), 1, file_chunk);
+	ReadLE(&lamp_header, sizeof(GAMELAMP_HEADER), 1, file_chunk, "4b 4i");
 
 	if (lamp_header.ident[0] != 'G' || lamp_header.ident[1] != 'L' || lamp_header.ident[2] != 'M' || lamp_header.ident[3] != 'P')
 	{
@@ -202,7 +203,7 @@ int ReadLampFileChunk(FILE *file_chunk)
 	while (num_cells--)
 	{
 		// sector index, number of lamps
-		fread(sector, sizeof(sector), 1, file_chunk);
+		ReadLE(sector, sizeof(sector), 1, file_chunk, "2i");
 
 		index = sector[0];
 		lamp_data[index][0] = sector[1];
@@ -217,7 +218,7 @@ int ReadLampFileChunk(FILE *file_chunk)
 				return 0;
 			}
 
-			fread((void *)lamp_data[index][1], sizeof(LAMP_OUTPUT), lamp_data[index][0], file_chunk);
+			ReadLE((void *)lamp_data[index][1], sizeof(LAMP_OUTPUT), lamp_data[index][0], file_chunk, "10i");
 		}
 		else
 		{

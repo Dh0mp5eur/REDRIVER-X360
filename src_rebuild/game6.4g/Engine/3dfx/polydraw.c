@@ -7,6 +7,7 @@
 #include <math.h>
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "Engine/3dfx/polydraw.h"
 #include "D3DGlide/glide_ptrs.h"
 #include "Engine/3dfx/object.h"
@@ -6451,6 +6452,53 @@ int CalcDuplicateNormals(MODEL *model)
 	return duplicates;
 }
 
+// [A]
+// Swaps a model of the level file, before ConvertModelToInternalFormat: the header, the vertices
+// and normals, the collision packets and the vertex indices of the polygons.
+static void SwapModelLE(MODEL *model)
+{
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+	// 16 bit values of each polygon type after its first two bytes; the rest is bytes
+	static const char num_shorts[2][8] =
+	{
+		{ 3, 5, 3, 5, 4, 5, 4, 5 },
+		{ 5, 5, 7, 9, 4, 5, 6, 9 },
+	};
+	char *base = (char *)model;
+	unsigned char *poly;
+	int *block;
+	int i;
+
+	SwapLEFields(model, sizeof(MODEL), 1, "2h 4i 4h 7i");
+
+	// an instance uses its parent's
+	if (model->instance_number == -1)
+	{
+		SwapLE32(base + model->vertices, (unsigned short)model->num_vertices * 3);
+		SwapLE32(base + model->normals, (unsigned short)model->num_polys * 4);
+
+		if (model->collision_block)
+		{
+			block = (int *)(base + model->collision_block);
+			SwapLE32(block, 1);
+			SwapLE16(block + 1, *block * (int)sizeof(COLLISION_PACKET) / 2);
+		}
+	}
+
+	SwapLE32(base + model->point_normals, (unsigned short)model->num_point_normals * 3);
+
+	poly = (unsigned char *)base + model->poly_block;
+
+	for (i = 0; i < (unsigned short)model->num_polys; i++)
+	{
+		if (PolySizes[*poly])
+			SwapLE16(poly + 2, num_shorts[(*poly >> 4) & 1][*poly & 7]);
+
+		poly += OUT_PolySizes[*poly];
+	}
+#endif
+}
+
 // [0x475fad] [D]
 // Converts a model of the level file (short indices, byte colours and uvs) into the drawing
 // format (int indices, float colours and uvs) in out; returns its size. Offsets are relative
@@ -6485,6 +6533,8 @@ int ConvertModelToInternalFormat(MODEL *in, MODEL *out)
 	char *dst;
 	int i;
 	unsigned char polytype;
+
+	SwapModelLE(in);
 
 	size = sizeof(MODEL);
 

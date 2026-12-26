@@ -39,6 +39,7 @@
 #include <SDL.h>
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "debug.h"
 #include "eax/alstream.h"
 #include "eax/xmplay.h"
@@ -350,7 +351,7 @@ static int LoadBank(const unsigned char *bank, int length)
 	int size;
 	int i;
 
-	spu_samples = *(const int *)bank;
+	spu_samples = GetLE32(bank);
 	header = 4 + spu_samples * (int)sizeof(SAMPLE_INFO);
 
 	if (spu_samples < 0 || spu_samples > MAX_SAMPLES || header > length)
@@ -360,6 +361,7 @@ static int LoadBank(const unsigned char *bank, int length)
 	}
 
 	memcpy(spu_info, bank + 4, spu_samples * sizeof(SAMPLE_INFO));
+	SwapLE32(spu_info, spu_samples * sizeof(SAMPLE_INFO) / 4);
 	data = bank + header;
 	length -= header;
 
@@ -524,11 +526,11 @@ int PSXMusic_Init(void)
 		return 0;
 
 	// the table ends where the first song starts
-	if (fread(&first, 4, 1, fp) == 1 && first >= 12 && first <= (int)sizeof(music_offsets) && (first & 3) == 0)
+	if (ReadLE(&first, 4, 1, fp, "i") == 1 && first >= 12 && first <= (int)sizeof(music_offsets) && (first & 3) == 0)
 	{
 		music_offsets[0] = first;
 
-		if (fread(music_offsets + 1, first - 4, 1, fp) == 1)
+		if (ReadLE(music_offsets + 1, 4, first / 4 - 1, fp, "i") == first / 4 - 1)
 			music_songs = (first / 4 - 1) / 2;
 	}
 

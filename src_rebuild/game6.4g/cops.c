@@ -14,6 +14,7 @@
 #include <stdlib.h>
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "cops.h"
 #include "eax/psxmusic.h"
 #include "dr_globals.h"
@@ -555,7 +556,7 @@ int ControlCopTargetting(COP *cop)
 // grid around it; *dvx, *dvz: the target cell relative to the cop's cell.
 void ControlGridGeneration(COP *cop, int *dvx, int *dvz, int targetPlayer)
 {
-	unsigned short *info;
+	int *info;
 	int cost;
 	int x, z;
 	int carx, carz;
@@ -575,7 +576,7 @@ void ControlGridGeneration(COP *cop, int *dvx, int *dvz, int targetPlayer)
 
 	// NOTE: the high half of the player's road info cell and the low half of the next cell: bit 0
 	// comes from the next cell (CopyRun takes both from the same cell)
-	info = (unsigned short *)&RoadMapInfoRegions[region][cell] + 1;
+	info = &RoadMapInfoRegions[region][cell];
 
 	lostTarget = 0;
 
@@ -586,7 +587,7 @@ void ControlGridGeneration(COP *cop, int *dvx, int *dvz, int targetPlayer)
 	}
 	else
 	{
-		cost = CostValues[(info[1] & 1) | ((info[0] & 0x3C00) >> 9)];
+		cost = CostValues[(info[1] & 1) | ((info[0] >> 25) & 0x1E)];
 
 		cop->targetPosX = last_known_x;
 		cop->targetPosZ = last_known_z;

@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "chairs.h"
 #include "asmmath.h"
 #include "debug.h"
@@ -243,7 +244,7 @@ void ProcessChairLump(FILE *lump_file, int lump_size)
 	DestroyChairs();
 
 	start = ftell(lump_file);
-	fread(&header, 1, sizeof(CHAIR_HEADER), lump_file);
+	ReadLE(&header, sizeof(CHAIR_HEADER), 1, lump_file, "4b 4i");
 
 	if (header.version != CHAIR_LUMP_VERSION)
 	{
@@ -279,7 +280,7 @@ void ProcessChairLump(FILE *lump_file, int lump_size)
 
 	while (num_cells--)
 	{
-		fread(&list, 1, sizeof(CHAIR_LIST), lump_file);
+		ReadLE(&list, sizeof(CHAIR_LIST), 1, lump_file, "3i");
 
 		chairs = (CHAIR *)DebugMalloc(list.num_chairs * sizeof(CHAIR), "D:\\Driver\\game6.4g\\chairs.c", 403);
 
@@ -295,7 +296,7 @@ void ProcessChairLump(FILE *lump_file, int lump_size)
 		list.chairs = chairs;
 
 		for (i = 0; i < list.num_chairs; i++)
-			fread(&chairs[i], 1, sizeof(CHAIR), lump_file);
+			ReadLE(&chairs[i], sizeof(CHAIR), 1, lump_file, "3i 4h");
 
 		if (!AddChairList(&list))
 		{

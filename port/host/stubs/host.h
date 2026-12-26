@@ -7,6 +7,7 @@
  *                        for 4 swaps; "200-900:up" holds it over the range
  * HOST_SHOT="90 500"     save what is in the linear frame buffer at these swaps, shot<n>.ppm
  * HOST_VERBOSE=1         one line every 100 swaps, and the files not found
+ * HOST_TRACE=file        frame traces (trace.c); HOST_DUMP=n lists all that swap n draws and plays
  */
 #ifndef HOST_H
 #define HOST_H
@@ -15,6 +16,13 @@ void host_frame(const void *lfb, int width, int height, int depth);
 void host_advance(unsigned ms);
 void host_report(unsigned frame);
 unsigned host_ms(void);
+unsigned host_frames(void);
+
+extern int trace_on;
+void trace_call(int kind, const char *name, int ints, const int *iv, int floats, const float *fv);
+void trace_data(int kind, const char *name, const void *data, int size, int count);
+void trace_frame(unsigned frame, const void *lfb, int pixels, int depth);
+void trace_close(void);
 const unsigned char *host_keys(void);
 
 #endif

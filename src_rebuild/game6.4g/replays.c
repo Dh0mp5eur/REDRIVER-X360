@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "replays.h"
 #include "dr_globals.h"
 #include "ai.h"
@@ -81,6 +82,8 @@ typedef struct REPLAY_CONFIG
 	CHEATS cheats;
 } REPLAY_CONFIG;
 
+#define REPLAY_CONFIG_LAYOUT	"4i 20b i 4b 3i 3i 6i i 12b 7i"
+
 // a civilian pinged in during a mission chase recording (ReplayData\Chase\<name>.PINGS)
 typedef struct REPLAY_PING
 {
@@ -89,6 +92,8 @@ typedef struct REPLAY_PING
 	CIV_STATE ai_data;
 	CAR_DATA car_data;
 } REPLAY_PING;
+
+#define REPLAY_PING_LAYOUT		"2i 14b h 6b h 15i " CAR_DATA_LAYOUT
 
 typedef struct REPLAY_CAMERA
 {
@@ -141,7 +146,7 @@ int KeyFrame = -1;
 int dword_BD9B04;
 int dword_BD9B08;
 char NoPlayerControl;
-void *PadStateRecord;
+void *PadStateRecord;			// as in the .PADS files (little-endian), PadStateRead too
 int RecordPadRepeat[5];
 int LastJoyAnalogueX[5];
 int LastJoyAnalogueY[5];
@@ -235,25 +240,22 @@ static char *EndPositionByte(int i)
 // [A] the block InitReplay repeats for x, y, z
 static int GetEndPosition(int axis)
 {
-	int value;
-	char *bytes;
+	char bytes[4];
 	int i;
-
-	bytes = (char *)&value;
 
 	for (i = 0; i < 4; i++)
 		bytes[i] = *EndPositionByte(axis * 4 + i);
 
-	return value;
+	return GetLE32(bytes);
 }
 
 // [A] the block SaveReplayConfig repeats for x, y, z
 static void SetEndPosition(int axis, int value)
 {
-	char *bytes;
+	char bytes[4];
 	int i;
 
-	bytes = (char *)&value;
+	SetLE32(bytes, value);
 
 	for (i = 0; i < 4; i++)
 		*EndPositionByte(axis * 4 + i) = bytes[i];
@@ -276,8 +278,8 @@ static int LoadPadFile(char *filename, int car, int *num_pads, int size, int lin
 	// NOTE: the binary passes "D:\\Driver\\game6.4g\\replays.c" and the original line here
 	PadStateRead[car] = (char *)DebugMalloc(size ? size : length, __FILE__, line);
 
-	fread(num_pads, 1, 4, fp);
-	fread(&FinalReplayRec[car], 1, 4, fp);
+	ReadLE(num_pads, 4, 1, fp, "i");
+	ReadLE(&FinalReplayRec[car], 4, 1, fp, "i");
 	fread(PadStateRead[car], 1, length, fp);
 
 	fclose(fp);
@@ -413,7 +415,7 @@ int InitReplay(char *rname)
 
 	if (fp)
 	{
-		fread(&ReplayInfo, 1, sizeof(REPLAY_CONFIG), fp);
+		ReadLE(&ReplayInfo, sizeof(REPLAY_CONFIG), 1, fp, REPLAY_CONFIG_LAYOUT);
 
 		ChaseHQReplay = ReplayInfo.chaseHQReplay;
 
@@ -428,7 +430,7 @@ int InitReplay(char *rname)
 		if (!fp)
 			return 0;
 
-		fread(&ReplayInfo, 1, sizeof(REPLAY_CONFIG), fp);
+		ReadLE(&ReplayInfo, sizeof(REPLAY_CONFIG), 1, fp, REPLAY_CONFIG_LAYOUT);
 
 		ChaseHQReplay = ReplayInfo.chaseHQReplay;
 
@@ -573,7 +575,7 @@ void InitMissionReplay(void)
 		if (!gDoTraining || gTrainingMode != 2)
 		{
 			fp = fopen(MissionLeaderName, "rb");
-			fread(&car_data[65], 1, sizeof(CAR_DATA), fp);
+			ReadLE(&car_data[65], sizeof(CAR_DATA), 1, fp, CAR_DATA_LAYOUT);
 			fclose(fp);
 		}
 
@@ -612,8 +614,8 @@ void InitMissionReplay(void)
 
 			fp = fopen(filename, "rb");
 
-			fread(&PingBufferEnd, 1, 4, fp);
-			fread(PingBuffer, PingBufferEnd, sizeof(REPLAY_PING), fp);
+			ReadLE(&PingBufferEnd, 4, 1, fp, "i");
+			ReadLE(PingBuffer, sizeof(REPLAY_PING), PingBufferEnd, fp, REPLAY_PING_LAYOUT);
 
 			fclose(fp);
 		}
@@ -626,7 +628,7 @@ void InitMissionReplay(void)
 			if (!gDoTraining || gTrainingMode != 2)
 			{
 				fp = fopen(MissionPlayerName, "rb");
-				fread(car_data, 1, sizeof(CAR_DATA), fp);
+				ReadLE(car_data, sizeof(CAR_DATA), 1, fp, CAR_DATA_LAYOUT);
 				fclose(fp);
 			}
 
@@ -725,7 +727,7 @@ void InitPadRecording(void)
 
 			fp = fopen(filename, "rb");
 
-			fread(&car_data[65], 1, sizeof(CAR_DATA), fp);
+			ReadLE(&car_data[65], sizeof(CAR_DATA), 1, fp, CAR_DATA_LAYOUT);
 
 			fclose(fp);
 
@@ -909,7 +911,7 @@ void GetRecordingPad(int car)
 		record = (unsigned char *)PadStateRecord + PadStateRecordSize;
 
 		record[0] = RecordPadRepeat[car];
-		*(short *)&record[1] = PadSameCount[car];
+		SetLE16(&record[1], PadSameCount[car]);
 		record[3] = LastJoyAnalogueX[car];
 		record[4] = LastJoyAnalogueY[car];
 
@@ -921,7 +923,7 @@ void GetRecordingPad(int car)
 	record = (unsigned char *)PadStateRecord + PadStateRecordSize;
 
 	record[0] = RecordPadRepeat[car];
-	*(short *)&record[1] = controller_bits;
+	SetLE16(&record[1], controller_bits);
 	record[3] = JoyAnalogueX;
 	record[4] = JoyAnalogueY;
 
@@ -967,7 +969,7 @@ int GetRecordedPad(int car)
 		record = &PadStateRead[car][PadPlayNumKeys[car]];
 
 		ReplayPadRepeat[car] = (unsigned char)record[0];
-		LastKnownPad[car] = *(short *)&record[1];
+		LastKnownPad[car] = (short)GetLE16(&record[1]);
 		LastJoyAnalogueX[car] = (signed char)record[3];
 		LastJoyAnalogueY[car] = (signed char)record[4];
 
@@ -1145,8 +1147,8 @@ void DeInitPadPlayRec(void)
 				if (OldJoyIsAnalogue)
 					PadRecNum |= 0x80000000;
 
-				fwrite(&NumReplayPads, 1, 4, fp);
-				fwrite(&PadRecNum, 1, 4, fp);
+				WriteLE(&NumReplayPads, 4, 1, fp, "i");
+				WriteLE(&PadRecNum, 4, 1, fp, "i");
 				fwrite(PadStateRecord, 1, PadStateRecordSize, fp);
 
 				fclose(fp);
@@ -1163,8 +1165,8 @@ void DeInitPadPlayRec(void)
 
 				if (fp)
 				{
-					fwrite(&PingBufferPos, 1, 4, fp);
-					fwrite(PingBuffer, PingBufferPos, sizeof(REPLAY_PING), fp);
+					WriteLE(&PingBufferPos, 4, 1, fp, "i");
+					WriteLE(PingBuffer, sizeof(REPLAY_PING), PingBufferPos, fp, REPLAY_PING_LAYOUT);
 
 					fclose(fp);
 				}
@@ -1265,7 +1267,7 @@ void SaveReplayConfig(void)
 
 	if (fp)
 	{
-		fwrite(&ReplayInfo, 1, sizeof(REPLAY_CONFIG), fp);
+		WriteLE(&ReplayInfo, sizeof(REPLAY_CONFIG), 1, fp, REPLAY_CONFIG_LAYOUT);
 		fclose(fp);
 	}
 }

@@ -11,6 +11,7 @@
 #include "dr_keys.h"
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "dr_globals.h"
 #include "eax/cdaudio.h"
 #include "Engine/3dfx/gfxinit.h"
@@ -938,8 +939,8 @@ int LoadFrontendTextures(char *filename)
 		return 0;
 	}
 
-	fread(&version, 1, 4, handle);
-	fread(&header, 1, 8, handle);
+	ReadLE(&version, 4, 1, handle, "i");
+	ReadLE(&header, 8, 1, handle, "i 2h");
 
 	if (header.page_size != 256)
 	{
@@ -957,12 +958,12 @@ int LoadFrontendTextures(char *filename)
 	}
 	else
 	{
-		fread(&num_palettes, 1, 2, handle);
+		ReadLE(&num_palettes, 2, 1, handle, "h");
 
 		for (i = 0; i < num_palettes; i++)
 		{
-			fread(&palette, 1, 2, handle);
-			fread(&palette, 1, 2, handle);
+			ReadLE(&palette, 2, 1, handle, "h");
+			ReadLE(&palette, 2, 1, handle, "h");
 
 			fread(gPalette[palette], 1, 1024, handle);
 			gPalettePresent[palette] = 1;
@@ -979,7 +980,7 @@ int LoadFrontendTextures(char *filename)
 		if (version > 1.0f)
 			fread(&skip, 1, 2, handle);
 
-		fread(&info, 1, sizeof(TSET_INFO), handle);
+		ReadLE(&info, sizeof(TSET_INFO), 1, handle, "3i 4h");
 
 		info.length -= sizeof(TSET_INFO);
 		info.uv_offset -= sizeof(TSET_INFO);
@@ -1047,7 +1048,7 @@ void *AllocateTSet(FILE *handle, float version, TSET_INFO *info)
 	if (version > 1.0f)
 		fread(&skip, 1, 2, handle);
 
-	fread(info, 1, sizeof(TSET_INFO), handle);
+	ReadLE(info, sizeof(TSET_INFO), 1, handle, "3i 4h");
 
 	info->length -= sizeof(TSET_INFO);
 	info->uv_offset -= sizeof(TSET_INFO);
@@ -1077,6 +1078,7 @@ void AddTSet(TSET_INFO *info, void *data, char tset)
 	TSD_UV_INFO *tex;
 
 	tex = (TSD_UV_INFO *)((char *)data + info->uv_offset);
+	SwapLEFields(tex, sizeof(TSD_UV_INFO), info->num_textures, "i 2b 3h");
 
 	for (i = 0; i < info->num_textures; i++)
 	{
@@ -1129,7 +1131,7 @@ static int LoadScreenImage(const char *filename, char *image)
 
 	if (fp)
 	{
-		fread(&header, 1, sizeof(BMP_HEADER), fp);
+		ReadLE(&header, sizeof(BMP_HEADER), 1, fp, "h ihhi " BITMAPINFOHEADER_LAYOUT);
 
 		if (header.file.bfType == 'MB' && header.info.biWidth == SCREEN_IMAGE_WIDTH && header.info.biHeight == SCREEN_IMAGE_HEIGHT &&
 			header.info.biBitCount == 24 && header.info.biCompression == BI_RGB)

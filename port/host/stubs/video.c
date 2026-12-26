@@ -22,13 +22,71 @@ static void resize(int width, int height)
 	s_height = height;
 }
 
-static void FX_CALL s_grAADrawLine(const GrVertex *v1, const GrVertex *v2) {}
-static void FX_CALL s_grAADrawPoint(const GrVertex *pt) {}
-static void FX_CALL s_grAADrawPolygon(const int nverts, const int ilist[], const GrVertex vlist[]) {}
-static void FX_CALL s_grAADrawPolygonVertexList(const int nverts, const GrVertex vlist[]) {}
-static void FX_CALL s_grAADrawTriangle(const GrVertex *a, const GrVertex *b, const GrVertex *c, FxBool ab_antialias, FxBool bc_antialias, FxBool ca_antialias) {}
-static void FX_CALL s_grAlphaBlendFunction(GrAlphaBlendFnc_t rgb_sf, GrAlphaBlendFnc_t rgb_df, GrAlphaBlendFnc_t alpha_sf, GrAlphaBlendFnc_t alpha_df) {}
-static void FX_CALL s_grAlphaCombine(GrCombineFunction_t function, GrCombineFactor_t factor, GrCombineLocal_t local, GrCombineOther_t other, FxBool invert) {}
+/* What is drawn goes to the trace (trace.c). */
+static void call(const char *name, int value) { trace_call('d', name, 1, &value, 0, NULL); }
+
+static void trace_texture(const char *name, FxU32 address, GrTexInfo *info, int tset)
+{
+	int v[] = { address, info->format, info->largeLod, tset };
+
+	trace_call('t', name, 4, v, 0, NULL);
+	trace_data('t', "texels", info->data, info->format == GR_TEXFMT_P_8 ? 1 : 2, 65536);
+}
+
+static void vertex(const GrVertex *v)
+{
+	float f[] = { v->x, v->y, v->r, v->g, v->b, v->a, v->ooz, v->oow, v->tmuvtx[0].sow, v->tmuvtx[0].tow };
+
+	trace_call('d', "v", 0, NULL, 10, f);
+}
+
+static void FX_CALL s_grAADrawLine(const GrVertex *v1, const GrVertex *v2)
+{
+	call("grAADrawLine", 0);
+	vertex(v1);
+	vertex(v2);
+}
+
+static void FX_CALL s_grAADrawPoint(const GrVertex *pt)
+{
+	call("grAADrawPoint", 0);
+	vertex(pt);
+}
+
+static void FX_CALL s_grAADrawPolygon(const int nverts, const int ilist[], const GrVertex vlist[])
+{
+	call("grAADrawPolygon", nverts);
+	for (int i = 0; i < nverts; i++)
+		vertex(&vlist[ilist[i]]);
+}
+
+static void FX_CALL s_grAADrawPolygonVertexList(const int nverts, const GrVertex vlist[])
+{
+	call("grAADrawPolygonVertexList", nverts);
+	for (int i = 0; i < nverts; i++)
+		vertex(&vlist[i]);
+}
+
+static void FX_CALL s_grAADrawTriangle(const GrVertex *a, const GrVertex *b, const GrVertex *c, FxBool ab_antialias, FxBool bc_antialias, FxBool ca_antialias)
+{
+	call("grAADrawTriangle", 0);
+	vertex(a);
+	vertex(b);
+	vertex(c);
+}
+
+static void FX_CALL s_grAlphaBlendFunction(GrAlphaBlendFnc_t rgb_sf, GrAlphaBlendFnc_t rgb_df, GrAlphaBlendFnc_t alpha_sf, GrAlphaBlendFnc_t alpha_df)
+{
+	int v[] = { rgb_sf, rgb_df, alpha_sf, alpha_df };
+	trace_call('d', "grAlphaBlendFunction", 4, v, 0, NULL);
+}
+
+static void FX_CALL s_grAlphaCombine(GrCombineFunction_t function, GrCombineFactor_t factor, GrCombineLocal_t local, GrCombineOther_t other, FxBool invert)
+{
+	int v[] = { function, factor, local, other, invert };
+	trace_call('d', "grAlphaCombine", 5, v, 0, NULL);
+}
+
 static void FX_CALL s_grAlphaControlsITRGBLighting(FxBool enable) {}
 static void FX_CALL s_grAlphaTestFunction(GrCmpFnc_t function) {}
 static void FX_CALL s_grAlphaTestReferenceValue(GrAlpha_t value) {}
@@ -40,8 +98,17 @@ static void FX_CALL s_grChromakeyValue(GrColor_t value) {}
 static void FX_CALL s_grClipWindow(FxU32 minx, FxU32 miny, FxU32 maxx, FxU32 maxy) {}
 static void FX_CALL s_grColorCombine(GrCombineFunction_t function, GrCombineFactor_t factor, GrCombineLocal_t local, GrCombineOther_t other, FxBool invert) {}
 static void FX_CALL s_grColorMask(FxBool rgb, FxBool a) {}
-static void FX_CALL s_grConstantColorValue4(float a, float r, float g, float b) {}
-static void FX_CALL s_grConstantColorValue(GrColor_t value) {}
+static void FX_CALL s_grConstantColorValue4(float a, float r, float g, float b)
+{
+	float v[] = { a, r, g, b };
+	trace_call('d', "grConstantColorValue4", 0, NULL, 4, v);
+}
+
+static void FX_CALL s_grConstantColorValue(GrColor_t value)
+{
+	call("grConstantColorValue", value);
+}
+
 static void FX_CALL s_grCullMode(GrCullMode_t mode) {}
 static void FX_CALL s_grDepthBiasLevel(FxI16 level) {}
 static void FX_CALL s_grDepthBufferFunction(GrCmpFnc_t function) {}
@@ -49,13 +116,55 @@ static void FX_CALL s_grDepthBufferMode(GrDepthBufferMode_t mode) {}
 static void FX_CALL s_grDepthMask(FxBool mask) {}
 static void FX_CALL s_grDisableAllEffects(void) {}
 static void FX_CALL s_grDitherMode(GrDitherMode_t mode) {}
-static void FX_CALL s_grDrawLine(const GrVertex *v1, const GrVertex *v2) {}
-static void FX_CALL s_grDrawPlanarPolygon(int nverts, const int ilist[], const GrVertex vlist[]) {}
-static void FX_CALL s_grDrawPlanarPolygonVertexList(int nverts, const GrVertex vlist[]) {}
-static void FX_CALL s_grDrawPoint(const GrVertex *pt) {}
-static void FX_CALL s_grDrawPolygon(int nverts, const int ilist[], const GrVertex vlist[]) {}
-static void FX_CALL s_grDrawPolygonVertexList(int nverts, const GrVertex vlist[]) {}
-static void FX_CALL s_grDrawTriangle(const GrVertex *a, const GrVertex *b, const GrVertex *c) {}
+static void FX_CALL s_grDrawLine(const GrVertex *v1, const GrVertex *v2)
+{
+	call("grDrawLine", 0);
+	vertex(v1);
+	vertex(v2);
+}
+
+static void FX_CALL s_grDrawPlanarPolygon(int nverts, const int ilist[], const GrVertex vlist[])
+{
+	call("grDrawPlanarPolygon", nverts);
+	for (int i = 0; i < nverts; i++)
+		vertex(&vlist[ilist[i]]);
+}
+
+static void FX_CALL s_grDrawPlanarPolygonVertexList(int nverts, const GrVertex vlist[])
+{
+	call("grDrawPlanarPolygonVertexList", nverts);
+	for (int i = 0; i < nverts; i++)
+		vertex(&vlist[i]);
+}
+
+static void FX_CALL s_grDrawPoint(const GrVertex *pt)
+{
+	call("grDrawPoint", 0);
+	vertex(pt);
+}
+
+static void FX_CALL s_grDrawPolygon(int nverts, const int ilist[], const GrVertex vlist[])
+{
+	call("grDrawPolygon", nverts);
+	for (int i = 0; i < nverts; i++)
+		vertex(&vlist[ilist[i]]);
+}
+
+static void FX_CALL s_grDrawPolygonVertexList(int nverts, const GrVertex vlist[])
+{
+	call("grDrawPolygonVertexList", nverts);
+	for (int i = 0; i < nverts; i++)
+		vertex(&vlist[i]);
+}
+
+static void FX_CALL s_grDrawTriangle(const GrVertex *a, const GrVertex *b, const GrVertex *c)
+{
+	call("grDrawTriangle", 0);
+	vertex(a);
+	vertex(b);
+	vertex(c);
+}
+
 static void FX_CALL s_grFogColorValue(GrColor_t fogcolor) {}
 static void FX_CALL s_grFogMode(GrFogMode_t mode) {}
 static void FX_CALL s_grFogTable(const GrFog_t ft[64]) {}
@@ -88,7 +197,7 @@ static void FX_CALL s_grTexClampMode(GrChipID_t tmu, GrTextureClampMode_t s_clam
 static void FX_CALL s_grTexCombine(GrChipID_t tmu, GrCombineFunction_t rgb_function, GrCombineFactor_t rgb_factor, GrCombineFunction_t alpha_function, GrCombineFactor_t alpha_factor, FxBool rgb_invert, FxBool alpha_invert) {}
 static void FX_CALL s_grTexCombineFunction(GrChipID_t tmu, GrTextureCombineFnc_t fnc) {}
 static void FX_CALL s_grTexDetailControl(GrChipID_t tmu, int lod_bias, FxU8 detail_scale, float detail_max) {}
-static void FX_CALL s_grTexDownloadMipMap(GrChipID_t tmu, FxU32 startAddress, FxU32 evenOdd, GrTexInfo *info) {}
+static void FX_CALL s_grTexDownloadMipMap(GrChipID_t tmu, FxU32 startAddress, FxU32 evenOdd, GrTexInfo *info) { trace_texture("grTexDownloadMipMap", startAddress, info, -1); }
 static void FX_CALL s_grTexDownloadMipMapLevel(GrChipID_t tmu, FxU32 startAddress, GrLOD_t thisLod, GrLOD_t largeLod, GrAspectRatio_t aspectRatio, GrTextureFormat_t format, FxU32 evenOdd, void *data) {}
 static void FX_CALL s_grTexDownloadMipMapLevelPartial(GrChipID_t tmu, FxU32 startAddress, GrLOD_t thisLod, GrLOD_t largeLod, GrAspectRatio_t aspectRatio, GrTextureFormat_t format, FxU32 evenOdd, void *data, int start, int end) {}
 static void FX_CALL s_grTexDownloadTable(GrChipID_t tmu, GrTexTable_t type, void *data) {}
@@ -98,18 +207,42 @@ static void FX_CALL s_grTexLodBiasValue(GrChipID_t tmu, float bias) {}
 static FxU32 FX_CALL s_grTexMinAddress(GrChipID_t tmu) { return 0; }
 static void FX_CALL s_grTexMipMapMode(GrChipID_t tmu, GrMipMapMode_t mode, FxBool lodBlend) {}
 static void FX_CALL s_grTexMultibase(GrChipID_t tmu, FxBool enable) {}
-static void FX_CALL s_grTexMultibaseAddress(GrChipID_t tmu, GrTexBaseRange_t range, FxU32 startAddress, FxU32 evenOdd, GrTexInfo *info) {}
+static void FX_CALL s_grTexMultibaseAddress(GrChipID_t tmu, GrTexBaseRange_t range, FxU32 startAddress, FxU32 evenOdd, GrTexInfo *info) { trace_texture("grTexDownloadMipMap", startAddress, info, -1); }
 static void FX_CALL s_grTexNCCTable(GrChipID_t tmu, GrNCCTable_t table) {}
-static void FX_CALL s_grTexSource(GrChipID_t tmu, FxU32 startAddress, FxU32 evenOdd, GrTexInfo *info) {}
+static void FX_CALL s_grTexSource(GrChipID_t tmu, FxU32 startAddress, FxU32 evenOdd, GrTexInfo *info)
+{
+	call("grTexSource", startAddress);
+}
+
 static FxU32 FX_CALL s_grTexTextureMemRequired(FxU32 evenOdd, GrTexInfo *info) { return 0; }
 static void FX_CALL s_grTriStats(FxU32 *trisProcessed, FxU32 *trisDrawn) {}
 static FxBool FX_CALL s_gu3dfGetInfo(const char *filename, Gu3dfInfo *info) { return 0; }
 static FxBool FX_CALL s_gu3dfLoad(const char *filename, Gu3dfInfo *data) { return 0; }
-static void FX_CALL s_guAADrawTriangleWithClip(const GrVertex *a, const GrVertex *b, const GrVertex *c) {}
+static void FX_CALL s_guAADrawTriangleWithClip(const GrVertex *a, const GrVertex *b, const GrVertex *c)
+{
+	call("guAADrawTriangleWithClip", 0);
+	vertex(a);
+	vertex(b);
+	vertex(c);
+}
+
 static void FX_CALL s_guAlphaSource(GrAlphaSource_t mode) {}
 static void FX_CALL s_guColorCombineFunction(GrColorCombineFnc_t fnc) {}
-static void FX_CALL s_guDrawPolygonVertexListWithClip(int nverts, const GrVertex vlist[]) {}
-static void FX_CALL s_guDrawTriangleWithClip(const GrVertex *a, const GrVertex *b, const GrVertex *c) {}
+static void FX_CALL s_guDrawPolygonVertexListWithClip(int nverts, const GrVertex vlist[])
+{
+	call("guDrawPolygonVertexListWithClip", nverts);
+	for (int i = 0; i < nverts; i++)
+		vertex(&vlist[i]);
+}
+
+static void FX_CALL s_guDrawTriangleWithClip(const GrVertex *a, const GrVertex *b, const GrVertex *c)
+{
+	call("guDrawTriangleWithClip", 0);
+	vertex(a);
+	vertex(b);
+	vertex(c);
+}
+
 static int FX_CALL s_guEncodeRLE16(void *dst, void *src, FxU32 width, FxU32 height) { return 0; }
 static FxU16 FX_CALL s_guEndianSwapBytes(FxU16 value) { return 0; }
 static FxU32 FX_CALL s_guEndianSwapWords(FxU32 value) { return 0; }
@@ -131,10 +264,36 @@ static void FX_CALL s_guTexSource(GrMipMapId_t id) {}
 static void FX_CALL s_gr_GlideInit(void) {}
 static void FX_CALL s_gr_GlideShutdown(void) {}
 static void FX_CALL s_gr_SstWinClose(void) {}
-static void FX_CALL s_gDrawLine(const GrVertex *v1, const GrVertex *v2) {}
-static void FX_CALL s_gDrawPolygonVertexList(int nverts, const GrVertex vlist[]) {}
-static void FX_CALL s_gDrawTriangle(const GrVertex *a, const GrVertex *b, const GrVertex *c) {}
-static void FX_CALL s_gDrawTriangleWithClip(const GrVertex *a, const GrVertex *b, const GrVertex *c) {}
+static void FX_CALL s_gDrawLine(const GrVertex *v1, const GrVertex *v2)
+{
+	call("gDrawLine", 0);
+	vertex(v1);
+	vertex(v2);
+}
+
+static void FX_CALL s_gDrawPolygonVertexList(int nverts, const GrVertex vlist[])
+{
+	call("gDrawPolygonVertexList", nverts);
+	for (int i = 0; i < nverts; i++)
+		vertex(&vlist[i]);
+}
+
+static void FX_CALL s_gDrawTriangle(const GrVertex *a, const GrVertex *b, const GrVertex *c)
+{
+	call("gDrawTriangle", 0);
+	vertex(a);
+	vertex(b);
+	vertex(c);
+}
+
+static void FX_CALL s_gDrawTriangleWithClip(const GrVertex *a, const GrVertex *b, const GrVertex *c)
+{
+	call("gDrawTriangleWithClip", 0);
+	vertex(a);
+	vertex(b);
+	vertex(c);
+}
+
 
 static FxBool FX_CALL s_gr_SstWinOpen(FxU32 hWnd, GrScreenResolution_t res, GrScreenRefresh_t rate,
 	GrColorFormat_t format, GrOriginLocation_t origin, int colour, int aux)
@@ -143,8 +302,18 @@ static FxBool FX_CALL s_gr_SstWinOpen(FxU32 hWnd, GrScreenResolution_t res, GrSc
 	return FXTRUE;
 }
 
+static int s_locked;	/* the CPU may have drawn since the last swap */
+
+static void trace_swap(void)
+{
+	if (trace_on)
+		trace_frame(host_frames() + 1, s_locked ? s_lfb : NULL, s_width * s_height, s_depth);
+	s_locked = 0;
+}
+
 static void FX_CALL s_grBufferSwap(int swap_interval)
 {
+	trace_swap();
 	host_frame(s_lfb, s_width, s_height, s_depth);
 }
 
@@ -153,6 +322,7 @@ static FxBool FX_CALL s_gr_LfbLock(GrLock_t type, GrBuffer_t buffer, GrLfbWriteM
 {
 	if (!s_lfb)
 		return FXFALSE;
+	s_locked = 1;
 	s_depth = mode == GR_LFBWRITEMODE_8888 ? 32 : 16;
 	info->lfbPtr = s_lfb;
 	info->strideInBytes = s_width * (s_depth / 8);
@@ -343,15 +513,26 @@ int gl_ResizeDevice(int width, int height) { if (width != s_width || height != s
 int gl_StartVideo(void) { resize(640, 480); return 1; }
 int gl_SetVideoSize(int width, int height) { return 1; }
 void gl_StopVideo(void) {}
-void gl_ShowVideoFrame(const void *data) { host_frame(s_lfb, s_width, s_height, s_depth); }
+void gl_ShowVideoFrame(const void *data) { trace_swap(); host_frame(s_lfb, s_width, s_height, s_depth); }
 void gl_RepaintWindow(void) {}
 void gl_SetScreenScale(float scale) {}
 void gl_SetFullFog(int full) {}
 void gl_SetFarFade(float far_dist) {}
 void gl_SetVertexAlpha(int on) {}
-int gl_CreateEmulatedTexture(int tset, unsigned char *data, int palette, char *palette_data) { return 0; }
+int gl_CreateEmulatedTexture(int tset, unsigned char *data, int palette, char *palette_data)
+{
+	trace_data('t', "emulated", data, 1, 65536);
+	trace_data('t', "palette", palette_data, 1, 1024);
+	return 0;
+}
 void gl_ReleaseEmulatedTextures(void) {}
-void gl_TexDownloadMipMapSet(GrChipID_t tmu, FxU32 startAddress, FxU32 evenOdd, GrTexInfo *info, int tset) {}
-void gl_TexDownload8(GrChipID_t tmu, FxU32 startAddress, FxU32 evenOdd, GrTexInfo *info, int tset) {}
-void gl_TexDownload16(int tset, void *data) {}
-void gl_TexDownloadPalette(int palette, void *data) {}
+void gl_TexDownloadMipMapSet(GrChipID_t tmu, FxU32 startAddress, FxU32 evenOdd, GrTexInfo *info, int tset) 
+{
+	trace_texture("gl_TexDownloadMipMapSet", startAddress, info, tset);
+}
+void gl_TexDownload8(GrChipID_t tmu, FxU32 startAddress, FxU32 evenOdd, GrTexInfo *info, int tset) 
+{
+	trace_texture("gl_TexDownload8", startAddress, info, tset);
+}
+void gl_TexDownload16(int tset, void *data) { trace_data('t', "tex16", data, 2, 65536); }
+void gl_TexDownloadPalette(int palette, void *data) { trace_data('t', "palette", data, 1, 1024); }

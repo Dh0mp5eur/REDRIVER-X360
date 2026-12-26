@@ -18,6 +18,7 @@
 #include <float.h>
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "compiler.h"
 #include "asmmath.h"
 #include "debug.h"
@@ -799,6 +800,7 @@ short GetCommand(char *line)
 int ScanShortParam(char **line, int param, short command)
 {
 	unsigned int value;
+	short index;
 	int res;
 	int neg;
 	char name[256];
@@ -820,11 +822,13 @@ int ScanShortParam(char **line, int param, short command)
 		*line = ReadModelName(*line, name);
 
 		// NOTE: sets only the low word of value, as in the original
-		if (!FindModelName(name, (short *)&value))
+		if (!FindModelName(name, &index))
 		{
 			ScriptError("Model number must be an unsigned\ninteger.  Please correct!");
 			return 0;
 		}
+
+		value = (value & 0xFFFF0000) | (unsigned short)index;
 	}
 	else if (res == 0 || res == -1)
 	{

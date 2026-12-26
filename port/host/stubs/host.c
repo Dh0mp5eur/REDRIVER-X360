@@ -11,6 +11,7 @@ static Uint8 s_keys[SDL_NUM_SCANCODES];
 static struct { void *param; SDL_TimerCallback call; unsigned due, interval; } s_timers[8];
 
 unsigned host_ms(void) { return s_ms; }
+unsigned host_frames(void) { return s_frame; }
 
 /* Lets time pass, a millisecond at a time, and runs the timers that come due. */
 void host_advance(unsigned ms)
@@ -151,13 +152,18 @@ void host_frame(const void *lfb, int width, int height, int depth)
 	if (last || (getenv("HOST_VERBOSE") && s_frame % 100 == 0))
 		host_report(s_frame);
 	if (last)
+	{
+		trace_close();
 		_exit(0);
+	}
 }
 
 static void crash(int sig)
 {
 	void *stack[32];
 	int n = backtrace(stack, 32);
+
+	trace_close();
 
 	fprintf(stderr, "host: signal %d at frame %u\nbacktrace:", sig, s_frame);
 	for (int i = 0; i < n; i++)

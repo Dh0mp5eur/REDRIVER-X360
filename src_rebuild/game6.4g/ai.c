@@ -23,6 +23,7 @@
 #include <string.h>
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "ai.h"
 #include "dr_globals.h"
 #include "D3DGlide/glide_ptrs.h"
@@ -1612,14 +1613,14 @@ void InitPlayerCarPosition(void)
 		{
 			sprintf(filename, "ReplayData\\Chase\\%s.LEADER", MissionName);
 			fp = fopen(filename, "rb");
-			DriverFRead(&car_data[65], 1, sizeof(CAR_DATA), fp);
+			ReadLE(&car_data[65], sizeof(CAR_DATA), 1, fp, CAR_DATA_LAYOUT);
 			fclose(fp);
 
 			car_data[65].model = 0;
 
 			sprintf(filename, "ReplayData\\Chase\\%s.PLAYER", MissionName);
 			fp = fopen(filename, "rb");
-			DriverFRead(car_data, 1, sizeof(CAR_DATA), fp);
+			ReadLE(car_data, sizeof(CAR_DATA), 1, fp, CAR_DATA_LAYOUT);
 			fclose(fp);
 
 			car_data[0].model = ChaseCarType;
@@ -1665,7 +1666,7 @@ void InitPlayerCarPosition(void)
 			{
 				ClearMem(car_data, sizeof(CAR_DATA));
 
-				DriverFRead(car_data, 1, sizeof(CAR_DATA), fp);
+				ReadLE(car_data, sizeof(CAR_DATA), 1, fp, CAR_DATA_LAYOUT);
 				fclose(fp);
 
 				car_data[0].model = 0;
@@ -1688,14 +1689,14 @@ void InitPlayerCarPosition(void)
 	{
 		sprintf(filename, "ReplayData\\Chase\\%s.LEADER", MissionName);
 		fp = fopen(filename, "rb");
-		DriverFRead(&car_data[65], 1, sizeof(CAR_DATA), fp);
+		ReadLE(&car_data[65], sizeof(CAR_DATA), 1, fp, CAR_DATA_LAYOUT);
 		fclose(fp);
 
 		car_data[65].model = 0;
 
 		sprintf(filename, "ReplayData\\Chase\\%s.PLAYER", MissionName);
 		fp = fopen(filename, "rb");
-		DriverFRead(car_data, 1, sizeof(CAR_DATA), fp);
+		ReadLE(car_data, sizeof(CAR_DATA), 1, fp, CAR_DATA_LAYOUT);
 		fclose(fp);
 
 		car_data[0].model = ChaseCarType;

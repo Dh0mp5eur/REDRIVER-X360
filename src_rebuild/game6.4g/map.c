@@ -14,6 +14,7 @@
 #include <math.h>
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "map.h"
 #include "shell.h"
 #include "D3DGlide/glide_ptrs.h"
@@ -430,9 +431,12 @@ void ProcessModelLump(FILE *f)
 
 	if (DriverFRead(&num_models_in_pack, 4, 1, f))
 	{
+		SwapLE32(&num_models_in_pack, 1);
+
 		for (i = 0; i < num_models_in_pack; i++)
 		{
 			DriverFRead(&size, 4, 1, f);
+			SwapLE32(&size, 1);
 			DriverFRead(in, size, 1, f);
 
 			size = ConvertModelToInternalFormat(in, out);
@@ -525,6 +529,7 @@ void ProcessMoveableObjectsLump(FILE *lump_file, unsigned int lump_size)
 	for (i = 0; i < num_moveable_objects; i++)
 	{
 		DriverFRead(&omo, sizeof(OUT_MOVEABLE_OBJECT), 1, lump_file);
+		SwapLEFields(&omo, sizeof(omo), 1, "3i 4h 3i 4h 2h");
 
 		mo->pos.vx = omo.pos.vx;
 		mo->pos.vy = omo.pos.vy;
@@ -576,6 +581,7 @@ void ProcessTextureLump(FILE *handle, int lump_size)
 
 	// Get num of tsets in file
 	DriverFRead(&num_tsets, 4, 1, handle);
+	SwapLE32(&num_tsets, 1);
 
 	// SETUP
 	InitTextureSpace();
@@ -596,8 +602,8 @@ void ProcessTextureLump(FILE *handle, int lump_size)
 	TexSetNo = 0;
 	while (TexSetNo < num_tsets)
 	{
-		fread(&ParentFlags, 2, 1, handle);
-		fread(&ParentData, 2, 1, handle);
+		ReadLE(&ParentFlags, 2, 1, handle, "h");
+		ReadLE(&ParentData, 2, 1, handle, "h");
 
 		Parent = TexSetNo;
 
@@ -662,6 +668,8 @@ void ProcessTextureLump(FILE *handle, int lump_size)
 		// Read data for this tpage
 		DriverFRead(&ParentFlags, 2, 1, handle);
 		DriverFRead(&ParentData, 2, 1, handle);
+		SwapLE16(&ParentFlags, 1);
+		SwapLE16(&ParentData, 1);
 		Parent = TexSetNo;
 
 		if (ParentFlags & TSET_8BIT)
@@ -682,6 +690,7 @@ void ProcessTextureLump(FILE *handle, int lump_size)
 			// --- 16 BIT ---
 			// Read parent only
 			DriverFRead(ParentTextureMem, TSET_SIZE_16BIT, 1, handle);
+			SwapLE16(ParentTextureMem, TSET_SIZE_16BIT / 2);
 			BitDepth8 = 0;
 		}
 
@@ -846,6 +855,7 @@ void LoadTexturePalettes(FILE *f)
 
 	// Get num of palettes in file
 	DriverFRead(&NumPalettes, 2, 1, f);
+	SwapLE16(&NumPalettes, 1);
 
 	// If there are some palettes then load them
 	PaletteLoop = NumPalettes;
@@ -854,6 +864,7 @@ void LoadTexturePalettes(FILE *f)
 	{
 		// Read slot no
 		DriverFRead(&SlotNo, 2, 1, f);
+		SwapLE16(&SlotNo, 1);
 
 		// Invalid slot no check
 		if (SlotNo < 0 || SlotNo >= 50)
@@ -885,6 +896,7 @@ void ProcessTextureInfoLump(FILE *f, int size)
 	int block_size;
 
 	DriverFRead(&num_textures, 4, 1, f);
+	SwapLE32(&num_textures, 1);
 
 	block_size = size - 4;
 
@@ -912,6 +924,8 @@ void ProcessRoadMapLump(FILE *f, int lump_size)
 {
 	DriverFRead(&RoadMapWidth, 4, 1, f);
 	DriverFRead(&RoadMapHeight, 4, 1, f);
+	SwapLE32(&RoadMapWidth, 1);
+	SwapLE32(&RoadMapHeight, 1);
 
 	RoadMapUnitWidth = RoadMapWidth * 1500;
 	RoadMapUnitHeight = RoadMapHeight * 1500;
@@ -920,6 +934,7 @@ void ProcessRoadMapLump(FILE *f, int lump_size)
 	RoadMapXMid = RoadMapWidth / 2;
 	RoadMapZMid = RoadMapHeight / 2;
 
+	// kept little-endian: 16 bit runs after 32 bit offsets (ROADS_UnpackRoadRegion)
 	MapData = (int *)DebugMalloc(lump_size - 8, "D:\\Driver\\game6.4g\\map.c", 863);
 	DriverFRead(MapData, 1, lump_size - 8, f);
 }
@@ -929,25 +944,32 @@ void ProcessMapInfoLump(FILE *lump_file, int lump_size)
 {
 	DriverFRead(&RoadMapWidth, 4, 1, lump_file);
 	DriverFRead(&RoadMapHeight, 4, 1, lump_file);
+	SwapLE32(&RoadMapWidth, 1);
+	SwapLE32(&RoadMapHeight, 1);
 
 	// BUG: no out of memory check!
 	MapInfo = (int)DebugMalloc(lump_size - 8, "D:\\Driver\\game6.4g\\map.c", 881);
 
 	DriverFRead((void *)MapInfo, 1, lump_size - 8, lump_file);
+	SwapLE32((void *)MapInfo, (lump_size - 8) / 4);
 }
 
 // [0x4ee586] [D]
 void ProcessRoadsLump(FILE *lump_file, int lump_size)
 {
 	DriverFRead(&NumRoads, 1, 4, lump_file);
+	SwapLE32(&NumRoads, 1);
 	DriverFRead(Roads, NumRoads, sizeof(ROAD), lump_file);
+	SwapLEFields(Roads, sizeof(ROAD), NumRoads, "3h 2b h 52b 2h");
 }
 
 // [0x4ee5ba] [D]
 void ProcessJunctionsLump(FILE *lump_file, int lump_size)
 {
 	DriverFRead(&NumJunctions, 1, 4, lump_file);
+	SwapLE32(&NumJunctions, 1);
 	DriverFRead(Junctions, NumJunctions, sizeof(JUNCTION), lump_file);
+	SwapLEFields(Junctions, sizeof(JUNCTION), NumJunctions, "h 2b h 2b 16h 2h");
 }
 
 // [0x4ee5ee] [D]
@@ -969,14 +991,18 @@ void ProcessSurfaceLump(FILE *lump_file, int lump_size)
 void ProcessRoadBoundsLump(FILE *lump_file, int lump_size)
 {
 	DriverFRead(&NumRoads, 1, 4, lump_file);
+	SwapLE32(&NumRoads, 1);
 	DriverFRead(RoadBounds, NumRoads, sizeof(ROADBOUNDS), lump_file);
+	SwapLEFields(RoadBounds, sizeof(ROADBOUNDS), NumRoads, "4i 4b");
 }
 
 // [0x4ee676] [D]
 void ProcessJuncBoundsLump(FILE *lump_file, int lump_size)
 {
 	DriverFRead(&NumJunctions, 1, 4, lump_file);
+	SwapLE32(&NumJunctions, 1);
 	DriverFRead(JunctionPositions, NumJunctions, sizeof(XYPAIR), lump_file);
+	SwapLE32(JunctionPositions, NumJunctions * 2);
 }
 
 // [0x4ee6aa] [D]
@@ -1000,10 +1026,12 @@ void ProcessEventModelLump(FILE *lump_file, int lump_size)
 	}
 
 	DriverFRead(&num_event_models, 4, 1, lump_file);
+	SwapLE32(&num_event_models, 1);
 
 	for (i = 0; i < num_event_models; i++)
 	{
 		DriverFRead(&size, 4, 1, lump_file);
+		SwapLE32(&size, 1);
 		DriverFRead(in, size, 1, lump_file);
 
 		size = ConvertModelToInternalFormat(in, out);
@@ -1191,11 +1219,14 @@ int ReadLevelFile(void)
 		return 0;
 
 	DriverFRead(&num_lumps, 4, 1, file);
+	SwapLE32(&num_lumps, 1);
 
 	for (i = 0; i < num_lumps; i++)
 	{
 		DriverFRead(&lumpType, 4, 1, file);
 		DriverFRead(&lumpSize, 4, 1, file);
+		SwapLE32(&lumpType, 1);
+		SwapLE32(&lumpSize, 1);
 
 		switch (lumpType)
 		{
@@ -1376,6 +1407,7 @@ void ProcessMapLump(FILE *lump)
 	road_recip = 1.0f / 1500.0f;
 
 	DriverFRead(&ci, sizeof(OUT_CELL_FILE_HEADER), 1, lump);
+	SwapLE32(&ci, sizeof(OUT_CELL_FILE_HEADER) / 4);
 
 	cells_across = ci.cells_across;
 	cells_down = ci.cells_down;
@@ -1473,6 +1505,7 @@ void ProcessMapLump(FILE *lump)
 
 	// the objects that straddle regions, always present
 	DriverFRead(&num_straddlers, 4, 1, lump);
+	SwapLE32(&num_straddlers, 1);
 	InitCellData();
 
 	cop = cell_objects;
@@ -1480,6 +1513,7 @@ void ProcessMapLump(FILE *lump)
 	for (i = 0; i < num_straddlers; i++)
 	{
 		DriverFRead(&oco, sizeof(OUT_CELL_OBJECT), 1, lump);
+		SwapLEFields(&oco, sizeof(oco), 1, "2h 3i i");
 
 		cop->computed = 0;
 		cop->type = oco.type;
@@ -1493,13 +1527,15 @@ void ProcessMapLump(FILE *lump)
 	}
 
 	// the packed regions: cell data, cell pointers, cell objects, each with its count
+	// kept little-endian (and not aligned after the cell pointers): UnpackRegion converts them
 	for (i = 0; i < num_regions; i++)
 	{
 		packed_region_sizes[i] = region_ptr;
 
 		DriverFRead(&count, 4, 1, lump);
+		SwapLE32(&count, 1);
 
-		*(int *)region_ptr = count;
+		SetLE32(region_ptr, count);
 		region_ptr += 4;
 
 		if (count)
@@ -1509,8 +1545,9 @@ void ProcessMapLump(FILE *lump)
 		}
 
 		DriverFRead(&count, 4, 1, lump);
+		SwapLE32(&count, 1);
 
-		*(int *)region_ptr = count;
+		SetLE32(region_ptr, count);
 		region_ptr += 4;
 
 		DriverFRead(region_ptr, 1, count, lump);
@@ -1518,8 +1555,9 @@ void ProcessMapLump(FILE *lump)
 		region_ptr += count;
 
 		DriverFRead(&count, 4, 1, lump);
+		SwapLE32(&count, 1);
 
-		*(int *)region_ptr = count;
+		SetLE32(region_ptr, count);
 		region_ptr += 4;
 
 		if (count)
@@ -1557,7 +1595,7 @@ void UnpackRegion(int region_to_unpack, int target_barrel_region)
 	int region_ptr_slot;
 	PACKED_CELL_DATA *pcd;
 	int i;
-	PACKED_CELL_OBJECT *pco;
+	PACKED_CELL_OBJECT pco;
 	char *ptr;
 	char length;
 	CELL_OBJECT *cop;
@@ -1573,7 +1611,7 @@ void UnpackRegion(int region_to_unpack, int target_barrel_region)
 
 	regions_unpacked[target_barrel_region] = region_to_unpack;
 	region_ptr = packed_region_sizes[region_to_unpack];
-	count = *(int *)region_ptr;
+	count = GetLE32(region_ptr);
 
 	if (count)
 	{
@@ -1587,12 +1625,12 @@ void UnpackRegion(int region_to_unpack, int target_barrel_region)
 
 		for (i = 0; i < count; i++)
 		{
-			region_cells->num = pcd->num;
+			region_cells->num = GetLE16(&pcd->num);
 
-			if (pcd->next == 0xFFFF)
+			if (GetLE16(&pcd->next) == 0xFFFF)
 				region_cells->next = -1;
 			else
-				region_cells->next = pcd->next;
+				region_cells->next = GetLE16(&pcd->next);
 
 			region_cells++;
 			pcd++;
@@ -1618,7 +1656,7 @@ void UnpackRegion(int region_to_unpack, int target_barrel_region)
 	//
 	ptr = region_ptr + count * sizeof(PACKED_CELL_DATA) + 4;
 
-	size = *(int *)ptr;
+	size = GetLE32(ptr);
 	ptr += 4;
 
 	length = *ptr;
@@ -1637,7 +1675,7 @@ void UnpackRegion(int region_to_unpack, int target_barrel_region)
 	{
 		for (i = 0; i < region_size * region_size; i++)
 		{
-			num = *(unsigned short *)data;
+			num = GetLE16(data);
 			data += 2;
 
 			if (num == 0xFFFF)
@@ -1651,14 +1689,14 @@ void UnpackRegion(int region_to_unpack, int target_barrel_region)
 	else if (length == 2)
 	{
 		bitpos = 0x8000;
-		bits = *(short *)data;
+		bits = GetLE16(data);
 		data += 2;
 
 		for (i = 0; i < region_size * region_size; i++)
 		{
 			if (bitpos & bits)
 			{
-				num = *(unsigned short *)data;
+				num = GetLE16(data);
 				data += 2;
 
 				num += MAX_REGION_DATA_SLOTS * target_barrel_region;
@@ -1674,7 +1712,7 @@ void UnpackRegion(int region_to_unpack, int target_barrel_region)
 			if (!bitpos)
 			{
 				bitpos = 0x8000;
-				bits = *(short *)data;
+				bits = GetLE16(data);
 				data += 2;
 			}
 		}
@@ -1683,25 +1721,27 @@ void UnpackRegion(int region_to_unpack, int target_barrel_region)
 	//
 	// 3. packed cell objects
 	//
-	count = *(int *)ptr;
+	count = GetLE32(ptr);
 	ptr += 4;
 
 	if (count)
 	{
-		pco = (PACKED_CELL_OBJECT *)ptr;
 		cop = &cell_objects[MAX_STRADDLERS * target_barrel_region + num_straddlers];
 
 		for (i = 0; i < count; i++)
 		{
-			cop->computed = current_vertex_computed_value;
-			cop->type = pco->type & 0x7FFF;
-			cop->pos.vx = pco->pos.vx;
-			cop->pos.vy = pco->pos.vy;
-			cop->pos.vz = pco->pos.vz;
-			cop->yang = pco->yang;
-			cop->ghost = (pco->type & 0x8000) != 0;
+			memcpy(&pco, ptr, sizeof(PACKED_CELL_OBJECT));
+			SwapLEFields(&pco, sizeof(PACKED_CELL_OBJECT), 1, "h 2b 3i h 2b");
 
-			pco++;
+			cop->computed = current_vertex_computed_value;
+			cop->type = pco.type & 0x7FFF;
+			cop->pos.vx = pco.pos.vx;
+			cop->pos.vy = pco.pos.vy;
+			cop->pos.vz = pco.pos.vz;
+			cop->yang = pco.yang;
+			cop->ghost = (pco.type & 0x8000) != 0;
+
+			ptr += sizeof(PACKED_CELL_OBJECT);
 			cop++;
 		}
 	}
@@ -2542,8 +2582,8 @@ void GetPVSRegionCell(int region, int cell, char *output)
 		return;
 	}
 
-	bufptr = PackedPVSRegions + *(int *)(PackedPVSRegions + region * 4 + 16);
-	tbp = bufptr + (*(int *)(bufptr + cell * 4) & 0x3FFFFFFF);
+	bufptr = PackedPVSRegions + GetLE32(PackedPVSRegions + region * 4 + 16);
+	tbp = bufptr + (GetLE32(bufptr + cell * 4) & 0x3FFFFFFF);
 
 	if (tbp == bufptr)
 	{
@@ -2614,7 +2654,7 @@ void LoadCosmeticsAndDentData(void)
 
 	if (f)
 	{
-		fread(car_cosmetics, sizeof(car_cosmetics), 1, f);
+		ReadLE(car_cosmetics, sizeof(CAR_COSMETICS), 12, f, "56i 70h");
 		fclose(f);
 		LogQuick("*** Cosmetics data loaded ***");
 	}
@@ -2657,7 +2697,7 @@ void LoadPaletteData(char *filename)
 	if (!f)
 		return;
 
-	fread(&num_d3d_textures, 1, 4, f);
+	ReadLE(&num_d3d_textures, 4, 1, f, "i");
 
 	d3d_textures_mem = (D3D_TEXTURE *)DebugMalloc(num_d3d_textures * sizeof(D3D_TEXTURE), "D:\\Driver\\game6.4g\\map.c", 3263);
 
@@ -2665,12 +2705,12 @@ void LoadPaletteData(char *filename)
 
 	for (i = 0; i < num_d3d_textures; i++)
 	{
-		fread(&tex->tset, 1, 4, f);
-		fread(&tex->num_palettes, 1, 4, f);
+		ReadLE(&tex->tset, 4, 1, f, "i");
+		ReadLE(&tex->num_palettes, 4, 1, f, "i");
 
 		tex->palettes = (int *)DebugMalloc(tex->num_palettes * sizeof(int), "D:\\Driver\\game6.4g\\map.c", 3269);
 
-		fread(tex->palettes, tex->num_palettes, 4, f);
+		ReadLE(tex->palettes, 4, tex->num_palettes, f, "i");
 
 		tex++;
 	}

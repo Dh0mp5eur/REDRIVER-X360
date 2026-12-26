@@ -9,6 +9,7 @@
 #include <direct.h>
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "debris.h"
 #include "denting.h"
 #include "dr_globals.h"
@@ -39,6 +40,8 @@ typedef struct SAVEDATA_HEADER
 	int ident;
 	int checksum;
 } SAVEDATA_HEADER;
+
+#define CONFIG_DATA_LAYOUT	"4i 32b 15i 2i 4b 3i 17i 11i 6i"
 
 // NOTE: name guessed; value from the binary
 #define CONFIG_IDENT	0x93587031
@@ -172,7 +175,7 @@ int LoadSavedOptions(void)
 
 	if (fp)
 	{
-		fread(&config_header, 1, sizeof(SAVEDATA_HEADER), fp);
+		ReadLE(&config_header, sizeof(SAVEDATA_HEADER), 1, fp, "2i");
 
 		if (config_header.ident != CONFIG_IDENT)
 		{
@@ -181,10 +184,10 @@ int LoadSavedOptions(void)
 			return 0;
 		}
 
-		fread(&config_data, 1, sizeof(CONFIG_DATA), fp);
+		ReadLE(&config_data, sizeof(CONFIG_DATA), 1, fp, CONFIG_DATA_LAYOUT);
 
 		// NOTE: [A]
-		if (fread(&window, 1, sizeof(window), fp) == sizeof(window) && window.ident == WINDOW_IDENT &&
+		if (ReadLE(&window, sizeof(window), 1, fp, "4i") == 1 && window.ident == WINDOW_IDENT &&
 			window.width >= WINDOW_MIN_WIDTH && window.height >= WINDOW_MIN_HEIGHT && gWindow == NULL)
 		{
 			gWindowWidth = window.width;
@@ -366,9 +369,9 @@ void UpdateSavedOptions(void)
 
 	if (fp)
 	{
-		fwrite(&config_header, 1, sizeof(SAVEDATA_HEADER), fp);
-		fwrite(&config_data, 1, sizeof(CONFIG_DATA), fp);
-		fwrite(&window, 1, sizeof(window), fp);
+		WriteLE(&config_header, sizeof(SAVEDATA_HEADER), 1, fp, "2i");
+		WriteLE(&config_data, sizeof(CONFIG_DATA), 1, fp, CONFIG_DATA_LAYOUT);
+		WriteLE(&window, sizeof(window), 1, fp, "4i");
 		fclose(fp);
 	}
 }
@@ -388,11 +391,11 @@ void SaveWindowOptions(void)
 	if (fp == NULL)
 		return;
 
-	if (fread(&header, 1, sizeof(header), fp) == sizeof(header) && header.ident == CONFIG_IDENT &&
+	if (ReadLE(&header, sizeof(header), 1, fp, "2i") == 1 && header.ident == CONFIG_IDENT &&
 		fseek(fp, sizeof(SAVEDATA_HEADER) + sizeof(CONFIG_DATA), SEEK_SET) == 0)
 	{
 		GetWindowConfig(&window);
-		fwrite(&window, 1, sizeof(window), fp);
+		WriteLE(&window, sizeof(window), 1, fp, "4i");
 	}
 
 	fclose(fp);
@@ -412,8 +415,8 @@ int LoadSavedGame(int slot)
 	if (f == NULL)
 		return 0;
 
-	fread(&game_header, 1, sizeof(SAVEDATA_HEADER), f);
-	fread(&game_data, 1, sizeof(GAME_DATA), f);
+	ReadLE(&game_header, sizeof(SAVEDATA_HEADER), 1, f, "2i");
+	ReadLE(&game_data, sizeof(GAME_DATA), 1, f, "16b 10i");
 	fclose(f);
 
 	return game_header.ident == GAME_IDENT && GetSaveDataHash(&game_data, sizeof(GAME_DATA)) == game_header.checksum;
@@ -447,8 +450,8 @@ void UpdateSavedGame(int slot, char *name)
 
 	if (f)
 	{
-		fwrite(&game_header, 1, sizeof(SAVEDATA_HEADER), f);
-		fwrite(&game_data, 1, sizeof(GAME_DATA), f);
+		WriteLE(&game_header, sizeof(SAVEDATA_HEADER), 1, f, "2i");
+		WriteLE(&game_data, sizeof(GAME_DATA), 1, f, "16b 10i");
 		fclose(f);
 	}
 }
@@ -468,8 +471,8 @@ int CheckSaveGame(int slot, char *name)
 	if (f == NULL)
 		return 0;
 
-	fread(&game_header, 1, sizeof(SAVEDATA_HEADER), f);
-	fread(&game_data, 1, sizeof(GAME_DATA), f);
+	ReadLE(&game_header, sizeof(SAVEDATA_HEADER), 1, f, "2i");
+	ReadLE(&game_data, sizeof(GAME_DATA), 1, f, "16b 10i");
 	fclose(f);
 
 	if (game_header.ident != GAME_IDENT)
@@ -529,7 +532,7 @@ int CheckReplay(int slot, char *name)
 	if (f == NULL)
 		return 0;
 
-	fread(&replay_header, 1, sizeof(SAVEDATA_HEADER), f);
+	ReadLE(&replay_header, sizeof(SAVEDATA_HEADER), 1, f, "2i");
 	fread(replay_data, 1, sizeof(replay_data), f);
 	fclose(f);
 
@@ -562,7 +565,7 @@ int StoreReplayReal(int slot)
 	if (f == NULL)
 		return 0;
 
-	fwrite(&replay_header, 1, sizeof(SAVEDATA_HEADER), f);
+	WriteLE(&replay_header, sizeof(SAVEDATA_HEADER), 1, f, "2i");
 	fwrite(replay_data, 1, sizeof(replay_data), f);
 
 	if (AppendFile(f, "REPLAYDATA\\USER\\$TEMP$.CFG", CHUNK_CFG))
@@ -597,7 +600,7 @@ int RestoreReplayReal(int slot)
 	if (f == NULL)
 		return 0;
 
-	fread(&replay_header, 1, sizeof(SAVEDATA_HEADER), f);
+	ReadLE(&replay_header, sizeof(SAVEDATA_HEADER), 1, f, "2i");
 	fread(replay_data, 1, sizeof(replay_data), f);
 
 	if (ExtractFile(f, "REPLAYDATA\\USER\\$TEMP$.CFG", CHUNK_CFG) &&
@@ -640,8 +643,8 @@ int AppendFile(FILE *file, char *filename, int ident)
 	fread(data, 1, size, f);
 	fclose(f);
 
-	fwrite(&ident, 1, 4, file);
-	fwrite(&size, 1, 4, file);
+	WriteLE(&ident, 4, 1, file, "i");
+	WriteLE(&size, 4, 1, file, "i");
 	fwrite(data, 1, size, file);
 
 	DebugFree(data);
@@ -657,12 +660,12 @@ int ExtractFile(FILE *file, char *filename, int ident)
 	void *data;
 	FILE *f;
 
-	fread(&chunk, 1, 4, file);
+	ReadLE(&chunk, 4, 1, file, "i");
 
 	if (ident != chunk)
 		return 0;
 
-	fread(&size, 1, 4, file);
+	ReadLE(&size, 4, 1, file, "i");
 
 	data = DebugMalloc(size, "D:\\Driver\\game6.4g\\frontend\\config.c", 598);
 

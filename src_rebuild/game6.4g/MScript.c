@@ -26,6 +26,7 @@
 #include "dr_keys.h"
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "MScript.h"
 #include "dr_globals.h"
 #include "asmmath.h"
@@ -4566,9 +4567,9 @@ int LoadTrailData(char *filename)
 
 	for (i = 0; i < count; i++, trail++)
 	{
-		fread(&trail->x, 1, 4, fp);
-		fread(&trail->y, 1, 4, fp);
-		fread(&trail->z, 1, 4, fp);
+		ReadLE(&trail->x, 4, 1, fp, "i");
+		ReadLE(&trail->y, 4, 1, fp, "i");
+		ReadLE(&trail->z, 4, 1, fp, "i");
 		trail->cone = i;
 	}
 
@@ -4620,9 +4621,9 @@ void ControlSaveTrail(void)
 
 		y = -MapHeightInt(&pos);
 
-		fwrite(&pos.vx, 1, 4, TrailFile);
-		fwrite(&y, 1, 4, TrailFile);
-		fwrite(&pos.vz, 1, 4, TrailFile);
+		WriteLE(&pos.vx, 4, 1, TrailFile, "i");
+		WriteLE(&y, 4, 1, TrailFile, "i");
+		WriteLE(&pos.vz, 4, 1, TrailFile, "i");
 
 		cones_recorded++;
 	}
@@ -4642,19 +4643,19 @@ void ExitSaveTrail(void)
 	size_t read;
 
 	marker = 0x7FFFFFFF;
-	fwrite(&marker, 1, 4, TrailFile);
+	WriteLE(&marker, 4, 1, TrailFile, "i");
 	fclose(TrailFile);
 
 	TrailFile = fopen("TRAIL.DAT", "rb");
 
 	// read one int ahead: cone[] holds y and z of a cone and x of the next (the end marker after
 	// the last)
-	fread(&cone[2], 4, 1, TrailFile);
+	ReadLE(&cone[2], 4, 1, TrailFile, "i");
 
 	do
 	{
 		last_x = cone[2];
-		read = fread(cone, 4, 3, TrailFile);
+		read = ReadLE(cone, 4, 3, TrailFile, "i");
 
 		if (read != 3 || cone[1] == -1)
 		{

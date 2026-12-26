@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "dr_types.h"
+#include "dr_endian.h"
 #include "roadbits.h"
 #include "dr_globals.h"
 #include "ai.h"
@@ -144,7 +145,7 @@ int ROADS_UnpackRoadRegion(int region, short *dest)
 	short value;
 	unsigned short *ptr;
 
-	offset = MapData[region + 2];
+	offset = GetLE32(&MapData[region + 2]);
 	size = road_region_size * road_region_size;
 
 	if (offset == -1)
@@ -162,9 +163,9 @@ int ROADS_UnpackRoadRegion(int region, short *dest)
 
 	while (size)
 	{
-		count = ptr[0];
-		value = ptr[1];
-		size -= ptr[0];
+		count = GetLE16(&ptr[0]);
+		value = GetLE16(&ptr[1]);
+		size -= count;
 		ptr += 2;
 
 		while (count)
@@ -663,11 +664,16 @@ void ROADS_InitSurfaceLookup(void)
 	for (i = 0; i < 0x4000; i++)
 		SurfacePtrs[i] = NULL;
 
+	SwapLE32((void *)OrigSurfaceData, 1);
+
 	surface = (SURFACEINFO *)(OrigSurfaceData + 4);
 	count = *(int *)OrigSurfaceData;
 
 	for (i = 0; i < count; i++)
 	{
+		SwapLE16(surface, 4);
+		SwapLEFields(surface->polys, sizeof(SIPOLY), surface->numpolys, "12i h 2b");
+
 		SurfacePtrs[surface->type] = surface;
 		surface = (SURFACEINFO *)((char *)surface + sizeof(SIPOLY) * surface->numpolys + sizeof(SURFACEINFO));
 	}
