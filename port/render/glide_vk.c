@@ -59,17 +59,19 @@ struct GLEMULTEXTURE
 	GLEMULTEXTURE *next;
 	GLEMULTEXTURE *prev;
 	unsigned char *pixels;		// the 8 bit data of the set, kept by the first copy
-	unsigned char palette_copy[1024];	// the palette the copy was made with
+	unsigned char palette_copy[1024];	// the palette the copy has, or gets when it is drawn with (stale)
 	int replaced16;				// 16 bit data was put in, the copy is not made again from pixels
+	int stale;					// palette_copy changed since image was made (RefreshCopy)
+	int spare;					// the image before, to write the next one without waiting for the GPU
 };
 
 typedef struct GLTEXTURE
 {
 	int image;
 	int emulated;
-	int palette2;				// the palette image2 was chosen for
+	int palette2;				// the palette copy2 was chosen for
 	GLEMULTEXTURE *emultexture;
-	int image2;
+	GLEMULTEXTURE *copy2;
 } GLTEXTURE;
 
 static int gl_width;
@@ -99,6 +101,7 @@ static int gl_lfb_depth;
 static int gl_active;
 static GpuState gl_state;		// clip, blend and so on, as the calls set them
 static int gl_bound;			// the image drawn with last, which a line takes
+static GLEMULTEXTURE *gl_bound_copy;	// it is this one's
 static int gl_lamp_count;		// [A] the lamps given to the shader (SyncLamps), -1 none yet
 static float gl_lamp_position[MAX_LAMPS][4];
 static float gl_lamp_colour[MAX_LAMPS][4];
@@ -166,7 +169,7 @@ static void CreateTextures(void)
 		gl_textures[i].emulated = 1;
 		gl_textures[i].palette2 = -1;
 		gl_textures[i].emultexture = NULL;
-		gl_textures[i].image2 = 0;
+		gl_textures[i].copy2 = NULL;
 	}
 
 	gl_min_filter = GR_TEXTUREFILTER_POINT_SAMPLED;
@@ -212,6 +215,7 @@ static void SetupRenderStates(void)
 	gl_state.clip[3] = gl_height;
 	gl_state.flipped = gl_flipped;
 	gl_bound = 0;
+	gl_bound_copy = NULL;
 }
 
 static void FX_CALL gl_SstWinClose(void);
@@ -654,6 +658,7 @@ static FxBool FX_CALL gl_LfbUnlock(GrLock_t type, GrBuffer_t buffer)
 
 		// a line can draw with whatever is bound
 		gl_bound = 0;
+		gl_bound_copy = NULL;
 	}
 
 	gl_lfb_locked = 0;
@@ -685,14 +690,50 @@ FxBool gl_LfbLockInfo(GrBuffer_t buffer, LFB_INFO *info)
 // never is, so the alpha bit stays 0 and the alpha test lets everything through.
 static void BlitMipmap8(const unsigned char *src, const unsigned char *palette, unsigned short *dst)
 {
-	const unsigned char *entry;
+	unsigned short colours[256];
 	int i;
 
+	for (i = 0; i < 256; i++, palette += 4)
+		colours[i] = (unsigned short)(((palette[2] >> 3) << 10) | ((palette[1] >> 3) << 5) | (palette[0] >> 3));
+
 	for (i = 0; i < TEXTURE_SIZE * TEXTURE_SIZE; i++)
+		dst[i] = colours[src[i]];
+}
+
+// The copy from the palette it has now
+static void MakeCopy(GLEMULTEXTURE *copy, const unsigned char *pixels)
+{
+	memcpy(copy->palette_copy, copy->palette_data, sizeof(copy->palette_copy));
+	copy->replaced16 = 0;
+	copy->stale = 0;
+
+	BlitMipmap8(pixels, copy->palette_copy, gl_mipmap);
+	gpu_load_texture(copy->image, gl_mipmap);
+}
+
+// Gives a copy that is about to be drawn with its new palette. The GPU may still be drawing the last
+// frame with its image, and writing there waits for it: two images take turns.
+static void RefreshCopy(const GLEMULTEXTURE *set, GLEMULTEXTURE *copy)
+{
+	int image;
+
+	if (!copy->stale)
+		return;
+
+	copy->stale = 0;
+
+	if (!copy->spare)
+		copy->spare = gpu_create_texture();
+
+	if (copy->spare)
 	{
-		entry = palette + src[i] * 4;
-		dst[i] = (unsigned short)(((entry[2] >> 3) << 10) | ((entry[1] >> 3) << 5) | (entry[0] >> 3));
+		image = copy->spare;
+		copy->spare = copy->image;
+		copy->image = image;
 	}
+
+	BlitMipmap8(set->pixels, copy->palette_copy, gl_mipmap);
+	gpu_load_texture(copy->image, gl_mipmap);
 }
 
 static GLEMULTEXTURE *GetEmulatedTexture(int tset)
@@ -731,8 +772,7 @@ int gl_CreateEmulatedTexture(int tset, unsigned char *data, int palette, char *p
 	copy->next = NULL;
 	copy->prev = NULL;
 	copy->pixels = NULL;
-	copy->replaced16 = 0;
-	memcpy(copy->palette_copy, palette_data, sizeof(copy->palette_copy));
+	copy->spare = 0;
 
 	if (palette >= 0 && palette < 64)
 		gl_palettes_new[palette] = 1;
@@ -757,8 +797,7 @@ int gl_CreateEmulatedTexture(int tset, unsigned char *data, int palette, char *p
 			memcpy(copy->pixels, data, TEXTURE_SIZE * TEXTURE_SIZE);
 	}
 
-	BlitMipmap8(data, copy->palette_data, gl_mipmap);
-	gpu_load_texture(copy->image, gl_mipmap);
+	MakeCopy(copy, data);
 
 	return 1;
 }
@@ -783,6 +822,10 @@ void gl_ReleaseEmulatedTextures(void)
 			next = copy->next;
 
 			gpu_destroy_texture(copy->image);
+
+			if (copy->spare)
+				gpu_destroy_texture(copy->spare);
+
 			free(copy->pixels);
 			free(copy);
 		}
@@ -790,12 +833,13 @@ void gl_ReleaseEmulatedTextures(void)
 
 	gl_emulated_textures = NULL;
 	gl_current_palette = -1;
+	gl_bound_copy = NULL;
 
 	for (i = 0; i < MAX_TEXTURES; i++)
 	{
 		gl_textures[i].palette2 = -1;
 		gl_textures[i].emultexture = NULL;
-		gl_textures[i].image2 = 0;
+		gl_textures[i].copy2 = NULL;
 	}
 }
 
@@ -824,7 +868,7 @@ static void FX_CALL gl_TexDownloadMipMap(GrChipID_t tmu, FxU32 startAddress, FxU
 	gl_textures[surface].emulated = 0;
 	gl_textures[surface].palette2 = -1;
 	gl_textures[surface].emultexture = NULL;
-	gl_textures[surface].image2 = 0;
+	gl_textures[surface].copy2 = NULL;
 }
 
 // As the D3D path: an 8 bit texture only marks its surface, the copies are there already.
@@ -852,7 +896,7 @@ void gl_TexDownloadMipMapSet(GrChipID_t tmu, FxU32 startAddress, FxU32 evenOdd, 
 		gl_textures[surface].emulated = 1;
 		gl_textures[surface].palette2 = -1;
 		gl_textures[surface].emultexture = set;
-		gl_textures[surface].image2 = 0;
+		gl_textures[surface].copy2 = NULL;
 	}
 }
 
@@ -879,14 +923,10 @@ void gl_TexDownload8(GrChipID_t tmu, FxU32 startAddress, FxU32 evenOdd, GrTexInf
 
 	for (; copy; copy = copy->next)
 	{
-		memcpy(copy->palette_copy, copy->palette_data, sizeof(copy->palette_copy));
-		copy->replaced16 = 0;
-
 		if (copy->palette >= 0 && copy->palette < 64)
 			gl_palettes_new[copy->palette] = 1;
 
-		BlitMipmap8((unsigned char *)info->data, copy->palette_data, gl_mipmap);
-		gpu_load_texture(copy->image, gl_mipmap);
+		MakeCopy(copy, (unsigned char *)info->data);
 	}
 }
 
@@ -906,13 +946,14 @@ void gl_TexDownload16(int tset, void *data)
 		{
 			gpu_load_texture(copy->image, data);
 			copy->replaced16 = 1;
+			copy->stale = 0;
 		}
 	}
 }
 
 // The palette number picks the copy of the emulated textures. A copy whose palette changed since it
 // was made (DoNeonColourCycle rotates palette 19, used in LA) is made again: on Glide the palette is
-// downloaded to the card and the textures follow it.
+// downloaded to the card and the textures follow it. Here only when it is drawn with (RefreshCopy).
 void gl_TexDownloadPalette(int palette, void *data)
 {
 	GLEMULTEXTURE *set;
@@ -946,9 +987,7 @@ void gl_TexDownloadPalette(int palette, void *data)
 				continue;
 
 			memcpy(copy->palette_copy, copy->palette_data, sizeof(copy->palette_copy));
-
-			BlitMipmap8(set->pixels, copy->palette_data, gl_mipmap);
-			gpu_load_texture(copy->image, gl_mipmap);
+			copy->stale = 1;
 		}
 	}
 }
@@ -958,7 +997,8 @@ static void FX_CALL gl_TexDownloadTable(GrChipID_t tmu, GrTexTable_t type, void 
 	FlushBatchedPrims();
 }
 
-static void SetEmulatedTexture(int tset)
+// The copy for the current palette, with its colours up to date
+static GLEMULTEXTURE *GetCurrentCopy(int tset)
 {
 	GLTEXTURE *texture;
 	GLEMULTEXTURE *copy;
@@ -967,24 +1007,20 @@ static void SetEmulatedTexture(int tset)
 
 	if (texture->palette2 != gl_current_palette)
 	{
-		texture->image2 = 0;
-
 		for (copy = texture->emultexture; copy; copy = copy->next)
 		{
 			if (copy->palette == gl_current_palette)
-			{
-				texture->image2 = copy->image;
 				break;
-			}
 		}
 
-		if (!texture->image2 && texture->emultexture)
-			texture->image2 = texture->emultexture->image;
-
+		texture->copy2 = copy ? copy : texture->emultexture;
 		texture->palette2 = gl_current_palette;
 	}
 
-	gl_bound = texture->image2;
+	if (texture->copy2)
+		RefreshCopy(texture->emultexture, texture->copy2);
+
+	return texture->copy2;
 }
 
 static void FX_CALL gl_TexSource(GrChipID_t tmu, FxU32 startAddress, FxU32 evenOdd, GrTexInfo *info)
@@ -1469,16 +1505,21 @@ static void FlushBatchedPrims(void)
 	if (!gl_active)
 		return;
 
+	// all the new textures before the first draw, each one ends the render pass
+	for (tset = 0; tset < MAX_TEXTURES; tset++)
+	{
+		if (gl_vbcount[tset] && gl_textures[tset].emulated)
+			GetCurrentCopy(tset);
+	}
+
 	for (tset = 0; tset < MAX_TEXTURES + 1; tset++)
 	{
 		if (gl_vbcount[tset])
 		{
 			if (tset != MAX_TEXTURES)
 			{
-				if (gl_textures[tset].emulated)
-					SetEmulatedTexture(tset);
-				else
-					gl_bound = gl_textures[tset].image;
+				gl_bound_copy = gl_textures[tset].emulated ? GetCurrentCopy(tset) : NULL;
+				gl_bound = gl_textures[tset].emulated ? (gl_bound_copy ? gl_bound_copy->image : 0) : gl_textures[tset].image;
 			}
 
 			DrawVertices(0, tset == MAX_TEXTURES ? GPU_DIFFUSE : TextureStageMode(), gl_vb[tset], gl_vbcount[tset]);
@@ -1491,6 +1532,12 @@ static void FlushBatchedPrims(void)
 // A line doesn't wait for the batches and uses the texture state as it is
 static void DrawLineVertices(const GpuVertex v[2])
 {
+	if (gl_bound_copy && gl_bound_copy->stale)
+	{
+		RefreshCopy(GetEmulatedTexture(gl_bound_copy->tset), gl_bound_copy);
+		gl_bound = gl_bound_copy->image;
+	}
+
 	DrawVertices(1, TextureStageMode(), v, 2);
 }
 

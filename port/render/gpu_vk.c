@@ -92,7 +92,7 @@ static struct
 #endif
 } v;
 
-static struct { unsigned frames, draws, triangles, passes, uploads, submits, reads, wait_us, acquire_us; } s_stats;
+static struct { unsigned frames, draws, triangles, passes, uploads, textures, submits, reads, wait_us, acquire_us, submit_us, submit_most, pipeline_us; } s_stats;
 
 static unsigned microseconds(void)
 {
@@ -362,7 +362,9 @@ static VkPipeline pipeline(unsigned key)
 	info.pViewportState = &viewport; info.pRasterizationState = &raster; info.pMultisampleState = &samples;
 	info.pDepthStencilState = &ds; info.pColorBlendState = &blending; info.pDynamicState = &dynamic;
 	info.layout = v.layout; info.renderPass = v.passes[kind][LOAD][LOAD];
+	const unsigned from = microseconds();
 	VK(vkCreateGraphicsPipelines(v.device, VK_NULL_HANDLE, 1, &info, 0, &v.pipelines[at].pipeline));
+	s_stats.pipeline_us += microseconds() - from;
 	return v.pipelines[at].pipeline;
 }
 
@@ -438,13 +440,20 @@ static void submit(void)
 {
 	Slot *s = &v.slots[v.slot];
 	VkSubmitInfo info = { VK_STRUCTURE_TYPE_SUBMIT_INFO };
+	unsigned from;
 
 	if (!v.recording)
 		return;
 	end_pass();
 	VK(vkEndCommandBuffer(s->cmd));
 	info.commandBufferCount = 1; info.pCommandBuffers = &s->cmd;
+	/* the driver writes the textures here */
+	from = microseconds();
 	VK(vkQueueSubmit(v.queue, 1, &info, s->fence));
+	from = microseconds() - from;
+	s_stats.submit_us += from;
+	if (from > s_stats.submit_most)
+		s_stats.submit_most = from;
 	s->pending = 1; v.recording = 0; v.idle = 0;
 	v.slot = (v.slot + 1) % SLOTS;
 	if (v.back_wanted)
@@ -953,7 +962,7 @@ static void upload_texture(Target *t, const unsigned short *texels)
 	copy_region(&region, offset, GPU_TEXTURE_SIZE, GPU_TEXTURE_SIZE, GPU_TEXTURE_SIZE);
 	vkCmdCopyBufferToImage(cmd(), v.texels.buffer, t->image, t->layout, 1, &region);
 	set_layout(t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-	s_stats.uploads++;
+	s_stats.textures++;
 }
 
 void gpu_load_texture(int texture, const unsigned short *texels)
@@ -1113,9 +1122,11 @@ static void log_stats(void)
 	if (now - last < 5000000)
 		return;
 	printf("[render] %u frames in %u ms; per frame: %u draws, %u triangles, %u passes, %u us waiting for the GPU, "
-		"%u us for the display; %u uploads, %u read backs, %u submits, %d textures, %d pipelines\n", f, (now - last) / 1000,
+		"%u us for the display; %u pictures and %u textures sent, %u read backs, %u submits, %d textures, %d pipelines, "
+		"%u us submitting per frame, at most %u, %u us making pipelines\n", f, (now - last) / 1000,
 		s_stats.draws / f, s_stats.triangles / f, s_stats.passes / f, s_stats.wait_us / f, s_stats.acquire_us / f,
-		s_stats.uploads, s_stats.reads, s_stats.submits, v.texture_count, v.pipeline_count);
+		s_stats.uploads, s_stats.textures, s_stats.reads, s_stats.submits, v.texture_count, v.pipeline_count,
+		s_stats.submit_us / f, s_stats.submit_most, s_stats.pipeline_us);
 	memset(&s_stats, 0, sizeof(s_stats));
 	last = now;
 }
