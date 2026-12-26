@@ -5,6 +5,8 @@
  * HOST_FRAMES=n          exit after n buffer swaps
  * HOST_KEYS="100:return 160:down"   holds a key (SDL scancode name, spaces as _) from that swap
  *                        for 4 swaps; "200-900:up" holds it over the range
+ * HOST_PAD="100:a 200-900:rt 300-350:lx=-20000"   a controller and no keyboard, as on the console: a b x y
+ *                        start back lb rb ls rs up down left right, lx ly rx ry lt rt; "" is one at rest
  * HOST_SHOT="90 500"     save what is in the linear frame buffer at these swaps, shot<n>.ppm
  * HOST_SHOT_NAME=path     save them as path_<frame>.ppm; HOST_DRAW_ALL, HOST_SIZE: port/render/shot.sh
  * HOST_DETAIL=0..3       the game's graphics level, its default is 1: no lamps, fog, mirror or sun flare
@@ -26,6 +28,8 @@ void trace_data(int kind, const char *name, const void *data, int size, int coun
 void trace_frame(unsigned frame, const void *lfb, int pixels, int depth);
 void trace_close(void);
 const unsigned char *host_keys(void);
+struct host_pad { unsigned char buttons[32]; short axes[6]; };	/* SDL's order */
+const struct host_pad *host_pad(void);	/* NULL: none */
 
 /* The builds that draw (port/host/vk) */
 int host_shot_wanted(unsigned frame);

@@ -80,11 +80,11 @@ static int scancode(const char *name, size_t len)
 	exit(2);
 }
 
-const unsigned char *host_keys(void)
+/* Calls down for each name of the variable that is held at this frame. */
+static void scripted(const char *variable, void (*down)(const char *name, size_t len))
 {
-	const char *p = getenv("HOST_KEYS");
+	const char *p = getenv(variable);
 
-	memset(s_keys, 0, sizeof(s_keys));
 	while (p && *p)
 	{
 		char *end;
@@ -97,10 +97,52 @@ const unsigned char *host_keys(void)
 		p = end + 1;
 		size_t len = strcspn(p, " ");
 		if (s_frame >= from && s_frame <= to)
-			s_keys[scancode(p, len)] = 1;
+			down(p, len);
 		p += len + strspn(p + len, " ");
 	}
+}
+
+static void key_down(const char *name, size_t len) { s_keys[scancode(name, len)] = 1; }
+
+const unsigned char *host_keys(void)
+{
+	memset(s_keys, 0, sizeof(s_keys));
+	scripted("HOST_KEYS", key_down);
 	return s_keys;
+}
+
+static struct host_pad s_pad;
+
+/* SDL's names; an axis is pushed to its end, or to lx=<value> */
+static void pad_down(const char *name, size_t len)
+{
+	static const char *const buttons[] = { "a", "b", "x", "y", "back", "guide", "start", "ls", "rs", "lb", "rb",
+		"up", "down", "left", "right" };
+	static const char *const axes[] = { "lx", "ly", "rx", "ry", "lt", "rt" };
+
+	for (int i = 0; i < 15; i++)
+		if (strlen(buttons[i]) == len && !memcmp(buttons[i], name, len))
+		{
+			s_pad.buttons[i] = 1;
+			return;
+		}
+	for (int i = 0; i < 6; i++)
+		if (len >= 2 && !memcmp(axes[i], name, 2))
+		{
+			s_pad.axes[i] = len > 3 && name[2] == '=' ? atoi(name + 3) : 32767;
+			return;
+		}
+	fprintf(stderr, "host: unknown button %.*s\n", (int)len, name);
+	exit(2);
+}
+
+const struct host_pad *host_pad(void)
+{
+	if (!getenv("HOST_PAD"))
+		return NULL;
+	memset(&s_pad, 0, sizeof(s_pad));
+	scripted("HOST_PAD", pad_down);
+	return &s_pad;
 }
 
 /* The swaps to save are HOST_SHOT's: the next one from this frame on, or 0. */

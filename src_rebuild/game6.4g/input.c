@@ -92,6 +92,7 @@ JOY_STATE JoyState;
 static int input_started;							// [A] in place of lpDirectInput
 static int controller_lost;						// [A] the next controller to arrive takes over
 static int rumble_active;							// [A] a rumble is running
+int gPadOnly;										// [A] a console: no keyboard to go back to, see UsePadOnly
 int JoyJolt;										// [A] the strongest SetForceDirection since the last rumble
 SDL_GameController *JoyDevice;
 SDL_Haptic *JoyHaptic;
@@ -420,12 +421,39 @@ void ShutdownDevices(void)
 	num_input_devices = 0;
 }
 
+// [A]
+// For a console, before the options are read: a controller is always selected (SelectPad), its
+// triggers are the pedals, it steers by degrees and rumbles unless the options say otherwise.
+void UsePadOnly(void)
+{
+	gPadOnly = 1;
+
+	DefaultJoySet.Accelerate = JOY_TRIGGER_RIGHT;
+	DefaultJoySet.Brake = JOY_TRIGGER_LEFT;
+	DefaultJoySet.Horn = 10;	// the d-pad's up, the left trigger had it
+	JoyIsAnalogue = 1;
+}
+
+// [A]
+// The options file, a new game or a controller that went away may have gone back to the keyboard.
+static void SelectPad(void)
+{
+	if (InputDevice != INPUTDEVICE_JOYSTICK && SetJoystickDevice(0))
+	{
+		InputDevice = INPUTDEVICE_JOYSTICK;
+		SetJoystickDeadZone();
+	}
+}
+
 // [0x4e52f1] [D] [A]
 // Reads the keyboard (and the joystick, mapped onto KeyMap).
 int ReadInput(void)
 {
 	if (!gScreen.active)
 		return 0;
+
+	if (gPadOnly)
+		SelectPad();
 
 	UpdateForces();
 

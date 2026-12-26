@@ -304,7 +304,7 @@ int LoadSavedOptions(void)
 	return 0;
 }
 
-// [0x405b19] [D]
+// [0x405b19] [D] [A]
 void SetDefaultOptions(void)
 {
 	wanted_display_mode = 2;
@@ -324,7 +324,7 @@ void SetDefaultOptions(void)
 	gMusicVolume = 1.0f;
 	gNumCitiesOpen = 2;
 	screen_scale = 1.0f;
-	gForceFeedback = 0;
+	gForceFeedback = gPadOnly;	// NOTE: [A] 0 in the original
 	max_frame_skip = 1;
 	gAllowFMV = 1;
 	gAutoBrake = 1;

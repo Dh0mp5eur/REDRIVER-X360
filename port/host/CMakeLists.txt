@@ -24,6 +24,8 @@ macro(link_with_libs target dir)
   target_link_options(${target} PRIVATE -no-pie -Wl,--dynamic-linker=${dir}/ld-linux.so.2
     -Wl,--disable-new-dtags,-rpath,${dir} -Wl,--allow-shlib-undefined)
 endmacro()
+# -O2 to compare with the console's build: HOST_CMAKE=-DHOST_OPT=-O2 HOST_BUILD=build-o2 port/host/build.sh
+set(HOST_OPT -O1 CACHE STRING "")
 set(HOST_STATIC -static)
 if(HOST_RENDER STREQUAL "gl")
   list(APPEND STUB_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/gl/egl.c ${DEP}/glad/src/glad.c ${SRC}/game6.4g/D3DGlide/glide_gl.c)
@@ -60,7 +62,7 @@ endif()
 target_include_directories(redriver-host PRIVATE ${GAME_INCLUDES} ${CMAKE_CURRENT_SOURCE_DIR}/stubs
   ${CMAKE_CURRENT_SOURCE_DIR}/../common)
 target_compile_definitions(redriver-host PRIVATE ${GAME_DEFINITIONS})
-target_compile_options(redriver-host PRIVATE ${GAME_OPTIONS} -g -O1 -fno-pie
+target_compile_options(redriver-host PRIVATE ${GAME_OPTIONS} -g ${HOST_OPT} -fno-pie
   -funwind-tables -fasynchronous-unwind-tables)
 # The game's file names are Windows ones: stubs/paths.c finds the files.
 target_link_options(redriver-host PRIVATE ${HOST_STATIC} -no-pie

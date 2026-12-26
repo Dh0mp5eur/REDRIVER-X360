@@ -5,7 +5,12 @@
 static int s_dummy;
 #define DUMMY ((void *)&s_dummy)
 
-void SDL_SetMainReady(void) {}
+void UsePadOnly(void);	/* input.c */
+void SDL_SetMainReady(void)
+{
+	if (host_pad())
+		UsePadOnly();
+}
 int SDL_Init(Uint32 flags) { return 0; }
 int SDL_InitSubSystem(Uint32 flags) { return 0; }
 void SDL_QuitSubSystem(Uint32 flags) {}
@@ -57,23 +62,30 @@ int SDL_PollEvent(SDL_Event *event)
 void SDL_PumpEvents(void) { host_advance(1); }
 const Uint8 *SDL_GetKeyboardState(int *count) { return host_keys(); }
 
-int SDL_NumJoysticks(void) { return 0; }
-SDL_bool SDL_IsGameController(int i) { return SDL_FALSE; }
+/* HOST_PAD: one controller, there from the start */
+static int s_rumbles;
+int SDL_NumJoysticks(void) { return host_pad() != NULL; }
+SDL_bool SDL_IsGameController(int i) { return host_pad() != NULL; }
 const char *SDL_JoystickNameForIndex(int i) { return ""; }
 SDL_JoystickID SDL_JoystickGetDeviceInstanceID(int i) { return -1; }
 SDL_JoystickID SDL_JoystickInstanceID(SDL_Joystick *j) { return -1; }
 int SDL_JoystickIsHaptic(SDL_Joystick *j) { return 0; }
 int SDL_GameControllerAddMappingsFromRW(SDL_RWops *rw, int freerw) { return 0; }
 SDL_RWops *SDL_RWFromFile(const char *file, const char *mode) { return NULL; }
-SDL_GameController *SDL_GameControllerOpen(int i) { return NULL; }
+SDL_GameController *SDL_GameControllerOpen(int i) { return host_pad() ? DUMMY : NULL; }
 void SDL_GameControllerClose(SDL_GameController *c) {}
 const char *SDL_GameControllerName(SDL_GameController *c) { return ""; }
-SDL_bool SDL_GameControllerGetAttached(SDL_GameController *c) { return SDL_FALSE; }
+SDL_bool SDL_GameControllerGetAttached(SDL_GameController *c) { return host_pad() != NULL; }
 SDL_Joystick *SDL_GameControllerGetJoystick(SDL_GameController *c) { return NULL; }
-Sint16 SDL_GameControllerGetAxis(SDL_GameController *c, SDL_GameControllerAxis a) { return 0; }
-Uint8 SDL_GameControllerGetButton(SDL_GameController *c, SDL_GameControllerButton b) { return 0; }
-SDL_bool SDL_GameControllerHasRumble(SDL_GameController *c) { return SDL_FALSE; }
-int SDL_GameControllerRumble(SDL_GameController *c, Uint16 low, Uint16 high, Uint32 ms) { return -1; }
+Sint16 SDL_GameControllerGetAxis(SDL_GameController *c, SDL_GameControllerAxis a) { return host_pad()->axes[a]; }
+Uint8 SDL_GameControllerGetButton(SDL_GameController *c, SDL_GameControllerButton b) { return host_pad()->buttons[b]; }
+SDL_bool SDL_GameControllerHasRumble(SDL_GameController *c) { return SDL_TRUE; }
+int SDL_GameControllerRumble(SDL_GameController *c, Uint16 low, Uint16 high, Uint32 ms)
+{
+	if (s_rumbles++ < 5 && getenv("HOST_VERBOSE"))
+		printf("host: rumble %u %u, %u ms, frame %u\n", low, high, (unsigned)ms, host_frames());
+	return 0;
+}
 SDL_Haptic *SDL_HapticOpenFromJoystick(SDL_Joystick *j) { return NULL; }
 void SDL_HapticClose(SDL_Haptic *h) {}
 unsigned int SDL_HapticQuery(SDL_Haptic *h) { return 0; }

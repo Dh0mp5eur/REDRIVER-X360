@@ -44,6 +44,11 @@ extern void ControllerRemoved(int id);
 extern int ControllerDown;
 extern int ControllerPressed;
 
+// [A] a console
+extern int gPadOnly;
+extern int num_input_devices;
+extern void UsePadOnly(void);
+
 // InputDevice
 #define INPUTDEVICE_KEYBOARD		0
 #define INPUTDEVICE_JOYSTICK		2

@@ -222,10 +222,14 @@ static void device_unselfunc(int flag)
 	}
 }
 
-// [0x4074a4] [D]
+// [0x4074a4] [D] [A]
 // Moves on to the next joystick, after the last one back to the keyboard.
 static int device_choosefunc(void)
 {
+	// NOTE: [A] no keyboard to come back to
+	if (gPadOnly && device >= num_input_devices)
+		device = 0;
+
 	if (SetJoystickDevice(device++))
 	{
 		if (gForceFeedback)
