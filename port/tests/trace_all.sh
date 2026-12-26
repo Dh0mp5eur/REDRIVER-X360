@@ -3,7 +3,7 @@
 # Compares the x86 and PowerPC traces (trace.sh), $JOBS games at a time (each game is two
 # processes). Sets: cities (Take A Ride in the four cities, day and night), story (missions),
 # games (driving games), other (training, interview, motel, credits), menu (from the title screen).
-# Default: all.
+# Default: all. m<n>: mission n alone.
 B="$(cd "$(dirname "$0")" && pwd)"
 frames="${1:-600}"; shift
 [ $# = 0 ] && set -- cities story games other menu
@@ -16,14 +16,16 @@ run() { # lines: name arguments
 }
 export FRAMES="$frames"
 for s in "$@"; do
+  case $s in m[0-9]*) set_list="${s#m}"; s=one;; esac
   keys="$drive"
   case $s in
     cities) list="46 47 48 49 246 247 248 249";;
-    story) list="1 2 5 10 14 18 21 25 30 34 38 42 50 53 57 62 67 73 78 80 83 85 90 94 97";;
+    story) list="1 2 5 7 10 14 18 21 25 28 30 34 38 41 42 50 53 57 62 67 73 78 80 83 85 90 94 97";;
     games) list="101 104 107 110 113 116 121 151 161 221 223 251 254 257 260 301 341 346 401 446 546 991 993 1250 2250";;
     other) printf '%s\n' "training /mission201" "interview /interview" "motel /motel" "credits /credits" | run; continue;;
     menu) keys="200:left 260:left 320:left 420:return 540:return 660:return 780:return 1100-9999:apostrophe"
       echo "miami" | FRAMES=1500 run; continue;;
+    one) list="$set_list";;
     *) echo "unknown set $s"; exit 2;;
   esac
   for m in $list; do echo "m$m /mission$m"; done | run

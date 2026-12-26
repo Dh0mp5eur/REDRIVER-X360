@@ -2432,11 +2432,19 @@ void CreateBirds(VECTOR4 *pos, int num)
 // [A]
 // Projects v (camera space) to the screen: x, y, oow.
 // NOTE: not a function in the original: the effect draw functions repeat it
+// NOTE: [A] a vertex behind the camera (only the first of a leaf is checked) counts as in front of
+// it, the original read the memory before ooz_table
 static void ProjectVertex(GrVertex *out, VECTOR4 *v)
 {
 	float scale;
+	int z;
 
-	out->oow = ooz_table[(int)v->vz];
+	z = (int)v->vz;
+
+	if (z < 1)
+		z = 1;
+
+	out->oow = ooz_table[z];
 	scale = DIST * out->oow;
 
 	out->x = v->vx * scale + screen_xmid - VERTEX_SNAPPER;

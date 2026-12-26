@@ -591,21 +591,30 @@ int ROADS_GetNextJunction(int x, int z, char lane)
 	return 0;
 }
 
-// [0x51e040] [D]
+// [0x51e040] [D] [A]
 // A road not entered from the north or south of its junction A.
+// NOTE: [A] a road without junction A (-1: the interview, the training) read the memory before
+// Junctions; no road number is expected there, which gives 1
 int ROADS_IsOneWayRoad(int road)
 {
 	short junc;
 
 	junc = Roads[road].JunctionA;
 
+	if (junc < 0)
+		return 1;
+
 	return Junctions[junc].JunctionEntry[0].ViaRoad != road && Junctions[junc].JunctionEntry[2].ViaRoad != road;
 }
 
-// [0x51e089] [D]
+// [0x51e089] [D] [A]
+// NOTE: [A] no entry without a junction (-1), the original read the memory before Junctions
 // The entry (0 - 3) of the junction that a road joins, -1 if none.
 char sub_51E089(short junc, short road)
 {
+	if (junc < 0)
+		return -1;
+
 	if (Junctions[junc].JunctionEntry[0].ViaRoad == road)
 		return 0;
 
