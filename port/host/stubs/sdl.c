@@ -22,7 +22,16 @@ SDL_Window *SDL_CreateWindow(const char *title, int x, int y, int w, int h, Uint
 void SDL_SetWindowMinimumSize(SDL_Window *w, int width, int height) {}
 int SDL_SetWindowFullscreen(SDL_Window *w, Uint32 flags) { return 0; }
 Uint32 SDL_GetWindowFlags(SDL_Window *w) { return SDL_WINDOW_INPUT_FOCUS; }
-void SDL_GetWindowSize(SDL_Window *w, int *width, int *height) { *width = 640, *height = 480; }
+/* HOST_SIZE=1280x720: the window, whose size the game draws at */
+void host_size(int *width, int *height)
+{
+	const char *size = getenv("HOST_SIZE");
+
+	*width = 640, *height = 480;
+	if (size)
+		sscanf(size, "%dx%d", width, height);
+}
+void SDL_GetWindowSize(SDL_Window *w, int *width, int *height) { host_size(width, height); }
 void SDL_RaiseWindow(SDL_Window *w) {}
 int SDL_ShowCursor(int toggle) { return 0; }
 void SDL_AddEventWatch(SDL_EventFilter filter, void *data) {}
@@ -91,4 +100,4 @@ SDL_AudioSpec *SDL_LoadWAV_RW(SDL_RWops *src, int freesrc, SDL_AudioSpec *spec, 
 void SDL_FreeWAV(Uint8 *buf) {}
 int SDL_strcasecmp(const char *a, const char *b) { return strcasecmp(a, b); }
 size_t SDL_strlcpy(char *dst, const char *src, size_t size) { return (size_t)snprintf(dst, size, "%s", src); }
-void SDL_GL_GetDrawableSize(SDL_Window *w, int *width, int *height) { *width = 640, *height = 480; }
+void SDL_GL_GetDrawableSize(SDL_Window *w, int *width, int *height) { host_size(width, height); }

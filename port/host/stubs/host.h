@@ -6,6 +6,7 @@
  * HOST_KEYS="100:return 160:down"   holds a key (SDL scancode name, spaces as _) from that swap
  *                        for 4 swaps; "200-900:up" holds it over the range
  * HOST_SHOT="90 500"     save what is in the linear frame buffer at these swaps, shot<n>.ppm
+ * HOST_SHOT_NAME=path     save them as path_<frame>.ppm; HOST_DRAW_ALL, HOST_SIZE: port/render/shot.sh
  * HOST_VERBOSE=1         one line every 100 swaps, and the files not found
  * HOST_TRACE=file        frame traces (trace.c); HOST_DUMP=n lists all that swap n draws and plays
  */
@@ -24,5 +25,11 @@ void trace_data(int kind, const char *name, const void *data, int size, int coun
 void trace_frame(unsigned frame, const void *lfb, int pixels, int depth);
 void trace_close(void);
 const unsigned char *host_keys(void);
+
+/* The builds that draw (port/host/vk) */
+int host_shot_wanted(unsigned frame);
+void host_shot(unsigned frame, const unsigned char *rgb, int width, int height);
+int host_skips_drawing(void);
+void host_size(int *width, int *height);
 
 #endif

@@ -103,15 +103,68 @@ const unsigned char *host_keys(void)
 	return s_keys;
 }
 
-static void shot(const unsigned char *lfb, int width, int height, int depth)
+/* The swaps to save are HOST_SHOT's: the next one from this frame on, or 0. */
+static unsigned next_shot(unsigned frame)
 {
-	char name[32];
+	const char *p = getenv("HOST_SHOT");
+	unsigned next = 0;
 
-	sprintf(name, "shot%u.ppm", s_frame);
-	FILE *f = fopen(name, "wb");
+	while (p && *p)
+	{
+		char *end;
+		unsigned n = strtoul(p, &end, 10);
+
+		if (end == p)
+			break;
+		if (n >= frame && (!next || n < next))
+			next = n;
+		p = end;
+	}
+	return next;
+}
+
+int host_shot_wanted(unsigned frame) { return next_shot(frame) == frame; }
+
+/* Drawing in software is slow: with HOST_SHOT, only the frames just before those saved are drawn. */
+int host_skips_drawing(void)
+{
+	static int all = -1;
+	unsigned next = next_shot(s_frame + 1);
+
+	if (all < 0)
+		all = getenv("HOST_DRAW_ALL") != NULL;
+	return !all && (!next || next > s_frame + 12);
+}
+
+static FILE *open_shot(unsigned frame, int width, int height)
+{
+	const char *base = getenv("HOST_SHOT_NAME");
+	char name[512];
+	FILE *f;
+
+	snprintf(name, sizeof(name), base ? "%s_%05u.ppm" : "%sshot%u.ppm", base ? base : "", frame);
+	f = fopen(name, "wb");
+	if (f)
+		fprintf(f, "P6\n%d %d\n255\n", width, height);
+	return f;
+}
+
+void host_shot(unsigned frame, const unsigned char *rgb, int width, int height)
+{
+	FILE *f = open_shot(frame, width, height);
+
 	if (!f)
 		return;
-	fprintf(f, "P6\n%d %d\n255\n", width, height);
+	fwrite(rgb, 3, width * height, f);
+	fclose(f);
+}
+
+static void shot(const unsigned char *lfb, int width, int height, int depth)
+{
+	FILE *f = open_shot(s_frame, width, height);
+
+	if (!f)
+		return;
 	for (int i = 0; i < width * height; i++)
 	{
 		unsigned char rgb[3];
@@ -136,16 +189,8 @@ void host_frame(const void *lfb, int width, int height, int depth)
 	s_frame++;
 	host_advance(20);
 
-	const char *p = getenv("HOST_SHOT");
-	while (p && *p && lfb)
-	{
-		char *end;
-		if (strtoul(p, &end, 10) == s_frame)
-			shot(lfb, width, height, depth);
-		if (end == p)
-			break;
-		p = end;
-	}
+	if (lfb && host_shot_wanted(s_frame))
+		shot(lfb, width, height, depth);
 
 	const char *max = getenv("HOST_FRAMES");
 	int last = max && s_frame >= (unsigned)atoi(max);
