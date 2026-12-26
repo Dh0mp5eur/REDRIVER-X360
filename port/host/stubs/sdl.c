@@ -1,4 +1,6 @@
 /* SDL replaced: a window that is always there and focused, no devices, no threads. */
+#include <pthread.h>
+#include <string.h>
 #include <SDL.h>
 #include "host.h"
 
@@ -18,10 +20,12 @@ void SDL_Quit(void) {}
 const char *SDL_GetError(void) { return ""; }
 SDL_bool SDL_SetHint(const char *name, const char *value) { return SDL_TRUE; }
 
-Uint32 SDL_GetTicks(void) { host_advance(1); return host_ms(); }
-Uint64 SDL_GetPerformanceCounter(void) { host_advance(1); return (Uint64)host_ms() * 1000; }
+/* Asking for the time lets a millisecond pass, except in the other threads. */
+Uint32 SDL_GetTicks(void) { if (!host_in_thread()) host_advance(1); return host_ms(); }
+Uint64 SDL_GetPerformanceCounter(void) { if (!host_in_thread()) host_advance(1); return (Uint64)host_ms() * 1000; }
 Uint64 SDL_GetPerformanceFrequency(void) { return 1000000; }
-void SDL_Delay(Uint32 ms) { host_advance(ms); }
+static void delay_thread(Uint32 ms);
+void SDL_Delay(Uint32 ms) { if (host_in_thread()) delay_thread(ms); else host_advance(ms); }
 
 SDL_Window *SDL_CreateWindow(const char *title, int x, int y, int w, int h, Uint32 flags) { return DUMMY; }
 void SDL_SetWindowMinimumSize(SDL_Window *w, int width, int height) {}
@@ -94,9 +98,111 @@ int SDL_HapticRunEffect(SDL_Haptic *h, int effect, Uint32 n) { return -1; }
 int SDL_HapticUpdateEffect(SDL_Haptic *h, int effect, SDL_HapticEffect *data) { return -1; }
 
 int SDL_SetThreadPriority(SDL_ThreadPriority priority) { return 0; }
-/* The music thread is not run: there is nothing to play it on. */
-SDL_Thread *SDL_CreateThread(SDL_ThreadFunction fn, const char *name, void *data) { return DUMMY; }
-void SDL_WaitThread(SDL_Thread *t, int *status) {}
+
+/* The game's threads (the music's) take turns with the game's own, so that a run is the same each
+ * time: one runs when the virtual clock reaches the end of its SDL_Delay, or when the game waits for
+ * it on a condition. Never two at once, so the mutexes have nothing to do. */
+struct SDL_Thread
+{
+	pthread_t thread;
+	SDL_ThreadFunction fn;
+	void *data;
+	unsigned wake;
+	int turn, done;
+};
+enum { THREADS = 4 };
+static struct SDL_Thread s_threads[THREADS];
+static __thread struct SDL_Thread *s_self;
+static pthread_mutex_t s_turn_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_turned = PTHREAD_COND_INITIALIZER;
+
+/* Hands the turn to the thread (1) or back to the game (0), and waits for it to come back. */
+static void pass_turn(struct SDL_Thread *t, int to)
+{
+	pthread_mutex_lock(&s_turn_lock);
+	t->turn = to;
+	pthread_cond_broadcast(&s_turned);
+	while (t->turn == to && !(to && t->done))
+		pthread_cond_wait(&s_turned, &s_turn_lock);
+	pthread_mutex_unlock(&s_turn_lock);
+}
+
+static void delay_thread(Uint32 ms)
+{
+	s_self->wake = host_ms() + (ms ? ms : 1);
+	pthread_mutex_lock(&s_turn_lock);
+	s_self->turn = 0;
+	pthread_cond_broadcast(&s_turned);
+	while (!s_self->turn)
+		pthread_cond_wait(&s_turned, &s_turn_lock);
+	pthread_mutex_unlock(&s_turn_lock);
+}
+
+static void *thread_start(void *context)
+{
+	struct SDL_Thread *t = context;
+
+	s_self = t;
+	pthread_mutex_lock(&s_turn_lock);
+	while (!t->turn)
+		pthread_cond_wait(&s_turned, &s_turn_lock);
+	pthread_mutex_unlock(&s_turn_lock);
+	t->fn(t->data);
+	pthread_mutex_lock(&s_turn_lock);
+	t->done = 1;
+	t->turn = 0;
+	pthread_cond_broadcast(&s_turned);
+	pthread_mutex_unlock(&s_turn_lock);
+	return NULL;
+}
+
+int host_in_thread(void) { return s_self != NULL; }
+
+/* all: even those still waiting */
+void host_run_threads(int all)
+{
+	if (s_self)
+		return;
+	for (int i = 0; i < THREADS; i++)
+		if (s_threads[i].fn && !s_threads[i].done && (all || host_ms() >= s_threads[i].wake))
+			pass_turn(&s_threads[i], 1);
+}
+
+SDL_Thread *SDL_CreateThread(SDL_ThreadFunction fn, const char *name, void *data)
+{
+	for (int i = 0; i < THREADS; i++)
+		if (!s_threads[i].fn)
+		{
+			struct SDL_Thread *t = &s_threads[i];
+
+			memset(t, 0, sizeof(*t));
+			t->fn = fn;
+			t->data = data;
+			if (pthread_create(&t->thread, NULL, thread_start, t))
+			{
+				t->fn = NULL;
+				return NULL;
+			}
+			return t;
+		}
+	return NULL;
+}
+
+void SDL_WaitThread(SDL_Thread *t, int *status)
+{
+	if (!t)
+		return;
+	while (!t->done)
+	{
+		/* it may wait for time that no longer passes */
+		host_advance(1);
+		if (!t->done)
+			pass_turn(t, 1);
+	}
+	pthread_join(t->thread, NULL);
+	t->fn = NULL;
+}
+
 SDL_mutex *SDL_CreateMutex(void) { return DUMMY; }
 void SDL_DestroyMutex(SDL_mutex *m) {}
 int SDL_LockMutex(SDL_mutex *m) { return 0; }
@@ -104,7 +210,7 @@ int SDL_UnlockMutex(SDL_mutex *m) { return 0; }
 SDL_cond *SDL_CreateCond(void) { return DUMMY; }
 void SDL_DestroyCond(SDL_cond *c) {}
 int SDL_CondBroadcast(SDL_cond *c) { return 0; }
-int SDL_CondWait(SDL_cond *c, SDL_mutex *m) { return 0; }
+int SDL_CondWait(SDL_cond *c, SDL_mutex *m) { host_run_threads(1); return 0; }
 int SDL_AtomicSet(SDL_atomic_t *a, int v) { int old = a->value; a->value = v; return old; }
 int SDL_AtomicGet(SDL_atomic_t *a) { return a->value; }
 

@@ -33,6 +33,8 @@ void host_advance(unsigned ms)
 				else
 					s_timers[i].call = NULL;
 			}
+		host_run_threads(0);
+		host_sound_advance();
 		busy = 0;
 	}
 }
@@ -248,6 +250,7 @@ void host_frame(const void *lfb, int width, int height, int depth)
 	if (last)
 	{
 		trace_close();
+		host_sound_close();
 		_exit(0);
 	}
 }
@@ -258,6 +261,7 @@ static void crash(int sig)
 	int n = backtrace(stack, 32);
 
 	trace_close();
+	host_sound_close();
 
 	fprintf(stderr, "host: signal %d at frame %u\nbacktrace:", sig, s_frame);
 	for (int i = 0; i < n; i++)

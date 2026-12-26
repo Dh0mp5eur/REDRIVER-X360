@@ -15,7 +15,7 @@ for n in le be; do
   # links only for the big folders, which the game never writes to
   for f in "$SRC"/*; do
     case "${f##*/}" in
-      [Ll]evels|[Aa]udio) ln -s "$f" "$run/";;
+      [Ll]evels|[Aa]udio|Music) ln -s "$f" "$run/";;
       debug.log) ;;
       *) cp -r "$f" "$run/";;
     esac
@@ -23,7 +23,7 @@ for n in le be; do
   rm -rf "$run"/[Ss][Aa][Vv][Ee][Ss]; mkdir "$run/SAVES"
   [ -n "${HOST_SETUP:-}" ] && (cd "$run" && eval "$HOST_SETUP")
   chmod -R u+w "$run"; touch "$run/.start"; sleep 0.02
-  HOST_RUN="$run" HOST_TRACE="$OUT/$name.$n" HOST_LOG="$OUT/$name.$n.log" "$T/../host/run.sh" $n "$@" >"$OUT/$name.$n.run" 2>&1 &
+  HOST_WAV="${HOST_WAV_PREFIX:+$HOST_WAV_PREFIX.$n.wav}" HOST_RUN="$run" HOST_TRACE="$OUT/$name.$n" HOST_LOG="$OUT/$name.$n.log" "$T/../host/run.sh" $n "$@" >"$OUT/$name.$n.run" 2>&1 &
 done; wait
 rc=0
 for n in le be; do grep -q 'exit 0' "$OUT/$name.$n.run" || { echo "$name: $n FAIL"; head -40 "$OUT/$name.$n.run"; rc=1; }; done

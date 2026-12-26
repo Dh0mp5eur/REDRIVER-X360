@@ -10,6 +10,7 @@
  * HOST_SHOT="90 500"     save what is in the linear frame buffer at these swaps, shot<n>.ppm
  * HOST_SHOT_NAME=path     save them as path_<frame>.ppm; HOST_DRAW_ALL, HOST_SIZE: port/render/shot.sh
  * HOST_DETAIL=0..3       the game's graphics level, its default is 1: no lamps, fog, mirror or sun flare
+ * HOST_WAV=file          the sound the game makes (audio.c)
  * HOST_VERBOSE=1         one line every 100 swaps, and the files not found
  * HOST_TRACE=file        frame traces (trace.c); HOST_DUMP=n lists all that swap n draws and plays
  */
@@ -21,6 +22,12 @@ void host_advance(unsigned ms);
 void host_report(unsigned frame);
 unsigned host_ms(void);
 unsigned host_frames(void);
+
+/* The other threads (sdl.c) and the sound (audio.c), at each millisecond */
+int host_in_thread(void);
+void host_run_threads(int all);
+void host_sound_advance(void);
+void host_sound_close(void);
 
 extern int trace_on;
 void trace_call(int kind, const char *name, int ints, const int *iv, int floats, const float *fv);

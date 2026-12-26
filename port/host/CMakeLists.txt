@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD 14)
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/../sources.cmake)
 file(GLOB STUB_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/stubs/*.c
-  ${CMAKE_CURRENT_SOURCE_DIR}/../common/*.c)
+  ${CMAKE_CURRENT_SOURCE_DIR}/../common/*.c ${CMAKE_CURRENT_SOURCE_DIR}/../audio/*.c)
 
 # HOST_RENDER: nothing is drawn (traces), vk the console's renderer on a software Vulkan, gl the original
 # OpenGL device on a software OpenGL (port/render/shot.sh). A big-endian build draws through a pipe.
@@ -65,7 +65,7 @@ elseif(HOST_RENDER STREQUAL "gl")
   link_with_libs(redriver-host ${GL_LIBS})
 endif()
 target_include_directories(redriver-host PRIVATE ${GAME_INCLUDES} ${CMAKE_CURRENT_SOURCE_DIR}/stubs
-  ${CMAKE_CURRENT_SOURCE_DIR}/../common)
+  ${CMAKE_CURRENT_SOURCE_DIR}/../common ${CMAKE_CURRENT_SOURCE_DIR}/../audio)
 target_compile_definitions(redriver-host PRIVATE ${GAME_DEFINITIONS})
 target_compile_options(redriver-host PRIVATE ${GAME_OPTIONS} -g ${HOST_OPT} -fno-pie
   -funwind-tables -fasynchronous-unwind-tables)

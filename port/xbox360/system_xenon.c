@@ -1,6 +1,6 @@
 /* The SDL calls the game makes, on xSDK: time, controllers, one window of 1280x720; and the log and
- * crash report. The Xbox 360's counterpart of port/host/stubs/sdl.c, after the Driver 2 port's
- * system_xenon.cpp. No sound yet. */
+ * crash report. The sound and the threads are in audio_xenon.c. The Xbox 360's counterpart of port/host/stubs/sdl.c, after the Driver 2 port's
+ * system_xenon.cpp. */
 #include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -20,6 +20,8 @@
 /* The game's, whose headers don't go with the kernel's */
 extern int GameLevel, GameMode, FrameCount, gDebugLog, gDetailLevel;
 void UsePadOnly(void);
+void start_sound(void);			/* audio_xenon.c */
+void stop_sound(void);
 int __real_WaitForSync(int delta);
 
 static int s_dummy;
@@ -434,6 +436,7 @@ static void stop(void)
 	for (int i = 0; i < PADS; i++)
 		if (s_pads[i].id >= 0)
 			XamInputSetState(i, 0, &still);
+	stop_sound();
 }
 
 /* The first thing main does */
@@ -450,6 +453,7 @@ void SDL_SetMainReady(void)
 	UsePadOnly();
 	if (!NT_SUCCESS(xsdk_thread_create_on(&thread, 64 * 1024, motor_thread, 0, 2)))
 		xsdk_log_write("[pad] no thread for the motors");
+	start_sound();
 	atexit(stop);
 }
 
@@ -475,20 +479,8 @@ void SDL_RaiseWindow(SDL_Window *w) {}
 int SDL_ShowCursor(int toggle) { return 0; }
 void SDL_AddEventWatch(SDL_EventFilter filter, void *data) {}
 
-/* ----------------------------------------------------------- music, videos */
+/* -------------------------------------------------------- atomics, videos */
 
-/* As on the host: nothing plays them yet, so their threads don't run. */
-int SDL_SetThreadPriority(SDL_ThreadPriority priority) { return 0; }
-SDL_Thread *SDL_CreateThread(SDL_ThreadFunction fn, const char *name, void *data) { return DUMMY; }
-void SDL_WaitThread(SDL_Thread *t, int *status) {}
-SDL_mutex *SDL_CreateMutex(void) { return DUMMY; }
-void SDL_DestroyMutex(SDL_mutex *m) {}
-int SDL_LockMutex(SDL_mutex *m) { return 0; }
-int SDL_UnlockMutex(SDL_mutex *m) { return 0; }
-SDL_cond *SDL_CreateCond(void) { return DUMMY; }
-void SDL_DestroyCond(SDL_cond *c) {}
-int SDL_CondBroadcast(SDL_cond *c) { return 0; }
-int SDL_CondWait(SDL_cond *c, SDL_mutex *m) { return 0; }
 int SDL_AtomicSet(SDL_atomic_t *a, int v) { return __atomic_exchange_n(&a->value, v, __ATOMIC_SEQ_CST); }
 int SDL_AtomicGet(SDL_atomic_t *a) { return __atomic_load_n(&a->value, __ATOMIC_SEQ_CST); }
 SDL_RWops *SDL_RWFromFile(const char *file, const char *mode) { return NULL; }
