@@ -350,6 +350,9 @@ int GetASCIIInput(void)
 
 	keys = DIK_CharLookup;
 
+	if (gPadOnly)	// [A] no keyboard
+		return PadNameInput();
+
 	if (CheckKey(DIK_ESCAPE))
 		return -3;
 

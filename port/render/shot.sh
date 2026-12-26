@@ -21,7 +21,7 @@ for n in $builds; do
   # links only for the big folders, which the game never writes to
   for f in "$SRC"/*; do
     case "${f##*/}" in
-      [Ll]evels|[Aa]udio) ln -s "$f" "$run/";;
+      [Ll]evels|[Aa]udio|Music) ln -s "$f" "$run/";;
       debug.log|[Ss][Aa][Vv][Ee][Ss]) ;;
       *) cp -r "$f" "$run/";;
     esac

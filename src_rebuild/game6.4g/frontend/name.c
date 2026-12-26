@@ -130,7 +130,7 @@ int SetupEnterPlayerName(char *buffer, int max_length)
 			blink_on ^= 1;
 
 			if (blink_on)
-				cursor_text[0] = '_';
+				cursor_text[0] = NameCursor('_');	// [A]
 			else
 				cursor_text[0] = 0;
 		}

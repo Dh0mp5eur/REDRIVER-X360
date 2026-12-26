@@ -53,4 +53,8 @@ extern void UsePadOnly(void);
 #define INPUTDEVICE_KEYBOARD		0
 #define INPUTDEVICE_JOYSTICK		2
 
+// [A] names typed with a controller, see input.c
+int PadNameInput(void);
+char NameCursor(char keyboard_cursor);
+
 #endif // INPUT_H

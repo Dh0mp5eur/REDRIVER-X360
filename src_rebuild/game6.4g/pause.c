@@ -623,7 +623,7 @@ void RenderInput(void)
 
 			if (editing_name && cursor_on)
 			{
-				replay_names[edit_slot][edit_pos] = '_';
+				replay_names[edit_slot][edit_pos] = NameCursor('_');	// [A]
 				replay_names[edit_slot][edit_pos + 1] = 0;
 
 				DisplayPauseMenu(curmenu);

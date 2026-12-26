@@ -157,7 +157,7 @@ int DoMotelSavegame(void)
 
 		if (want_gamename && underscore_on)
 		{
-			gamenames[game][gamename_index] = '.';
+			gamenames[game][gamename_index] = NameCursor('.');	// [A]
 			gamenames[game][gamename_index + 1] = 0;
 
 			DrawMotel(textitems, NULL);

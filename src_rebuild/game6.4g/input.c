@@ -435,6 +435,94 @@ void UsePadOnly(void)
 }
 
 // [A]
+// The letter a controller is choosing while a name is typed (PadNameInput).
+static const char pad_letters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789abcdefghijklmnopqrstuvwxyz";
+static int pad_letter;
+
+// [A]
+// What GetASCIIInput gets from a controller, for the consoles, which have no keyboard: up and down
+// choose a letter, shown as the cursor; A adds it, B erases, Start ends the name, Y gives up.
+// Returns -3, -2, -1, the letter added or 0, as GetASCIIInput.
+int PadNameInput(void)
+{
+	static Uint32 last_call, repeat;
+	static int held;
+	int now, pressed, step, count;
+	Uint32 time;
+	Sint16 y;
+
+	if (!JoyDevice)
+		return 0;
+
+	now = 0;
+	y = SDL_GameControllerGetAxis(JoyDevice, SDL_CONTROLLER_AXIS_LEFTY);
+
+	if (SDL_GameControllerGetButton(JoyDevice, SDL_CONTROLLER_BUTTON_A))
+		now |= 1;
+	if (SDL_GameControllerGetButton(JoyDevice, SDL_CONTROLLER_BUTTON_B))
+		now |= 2;
+	if (SDL_GameControllerGetButton(JoyDevice, SDL_CONTROLLER_BUTTON_START))
+		now |= 4;
+	if (SDL_GameControllerGetButton(JoyDevice, SDL_CONTROLLER_BUTTON_Y))
+		now |= 8;
+	if (SDL_GameControllerGetButton(JoyDevice, SDL_CONTROLLER_BUTTON_DPAD_UP) || y < -16000)
+		now |= 16;
+	if (SDL_GameControllerGetButton(JoyDevice, SDL_CONTROLLER_BUTTON_DPAD_DOWN) || y > 16000)
+		now |= 32;
+
+	// a new name: it starts at A, and what is still held from the menu doesn't count
+	time = SDL_GetTicks();
+
+	if (time - last_call > 250)
+	{
+		held = now;
+		pad_letter = 0;
+		repeat = time + 400;
+	}
+
+	last_call = time;
+	pressed = now & ~held;
+	held = now;
+
+	step = 0;
+
+	if (pressed & 48)
+	{
+		step = pressed & 16 ? 1 : -1;
+		repeat = time + 400;
+	}
+	else if (now & 48 && (Sint32)(time - repeat) >= 0)
+	{
+		step = now & 16 ? 1 : -1;
+		repeat = time + 100;
+	}
+
+	count = sizeof(pad_letters) - 1;
+	pad_letter = (pad_letter + step + count) % count;
+
+	if (pressed & 4)
+		return -2;
+	if (pressed & 8)
+		return -3;
+	if (pressed & 2)
+		return -1;
+	if (pressed & 1)
+		return pad_letters[pad_letter];
+
+	return 0;
+}
+
+// [A]
+// The cursor of a name being typed: keyboard_cursor, or the letter the controller is choosing.
+char NameCursor(char keyboard_cursor)
+{
+	if (!gPadOnly || pad_letters[pad_letter] == ' ')
+		return keyboard_cursor;
+
+	return pad_letters[pad_letter];
+}
+
+// [A]
 // The options file, a new game or a controller that went away may have gone back to the keyboard.
 static void SelectPad(void)
 {

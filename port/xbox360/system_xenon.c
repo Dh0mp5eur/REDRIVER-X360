@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 
 #include <xsdk/kernel.h>
@@ -449,6 +450,7 @@ void SDL_SetMainReady(void)
 	setvbuf(stdout, line, _IOLBF, sizeof(line));
 	xsdk_log_write("redriver-360, built " __DATE__ " " __TIME__ ", console language %u", (unsigned)xsdk_system_language());
 	install_fault_handler();
+	mkdir("SAVES", 0777);			/* the game writes scores and replays there without making it */
 	gDebugLog = 0;					/* what doesn't go through __wrap_LogQuick */
 	UsePadOnly();
 	if (!NT_SUCCESS(xsdk_thread_create_on(&thread, 64 * 1024, motor_thread, 0, 2)))
