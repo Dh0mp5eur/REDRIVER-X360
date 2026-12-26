@@ -1737,6 +1737,8 @@ void CheckCarEffects(int id)
 			rearsound = (abs(cp->rear_vel) - 15000) / 2 + 1;
 
 		skidsound = rearsound;
+
+		SetForceSkid(skidsound);	// [A] rumble
 	}
 	else
 	{

@@ -36,12 +36,17 @@
 
 // [A] rumble: forces in the DirectInput scale. A knock is held, or the motors don't have the time to
 // start, then fades.
+#define JOY_LEFT_STICK			8		// places in JoyButtons
+#define JOY_DPAD_LEFT			12
+
 #define RUMBLE_FLOOR			1500	// the weakest a motor is felt at
+#define RUMBLE_MAX				7500	// the hardest knock
 #define RUMBLE_SMALL_MIN		4000	// the small motor is for the hard knocks and the rough ground
 #define RUMBLE_JOLT_MIN			500
 #define RUMBLE_HOLD				5		// updates, twice as many for a hard knock
-#define RUMBLE_ROUGH_MAX		2200	// the ground at RUMBLE_ROUGH_SPEED
+#define RUMBLE_ROUGH_MAX		1700	// the ground at RUMBLE_ROUGH_SPEED
 #define RUMBLE_ROUGH_SPEED		100
+#define RUMBLE_SKID_MAX			1000	// over the floor, the tyres at their loudest
 
 // joystick "buttons" beyond the real ones (frontend\gvars.c DIJ_ButtonLookup: "Up", "Down", "None")
 #define JOY_UP				32
@@ -101,6 +106,7 @@ int gPadOnly;										// [A] a console: no keyboard to go back to, see UsePadOn
 int JoyJolt;										// [A] the strongest SetForceDirection since the last rumble
 static int JoyHold;									// [A] rumbles it stays as strong for
 static int JoyLean;									// [A] SetForceKnock, going down slowly
+static int JoySkid;									// [A] SetForceSkid
 static int JoyRough;								// [A] SetForceRoughGround
 SDL_GameController *JoyDevice;
 SDL_Haptic *JoyHaptic;
@@ -439,7 +445,22 @@ void UsePadOnly(void)
 	DefaultJoySet.Accelerate = JOY_TRIGGER_RIGHT;
 	DefaultJoySet.Brake = JOY_TRIGGER_LEFT;
 	DefaultJoySet.Horn = 10;	// the d-pad's up, the left trigger had it
+	DefaultJoySet.ViewToggle = JOY_DPAD_LEFT;	// was the click of the left stick
 	JoyIsAnalogue = 1;
+}
+
+// [A]
+// Options saved when the view was still on the left stick, and nothing else was changed: they get
+// the default of now.
+void UpdateSavedJoySet(void)
+{
+	CONTROL_JOY_SET old;
+
+	old = DefaultJoySet;
+	old.ViewToggle = JOY_LEFT_STICK;
+
+	if (gPadOnly && memcmp(&JoySet, &old, sizeof(JoySet)) == 0)
+		JoySet = DefaultJoySet;
 }
 
 // [A]
@@ -946,6 +967,13 @@ void UpdateForces(void)
 }
 
 // [A]
+// The tyres of the player's car slide, as loud as this (1..10000). Until the next rumble.
+void SetForceSkid(int skid)
+{
+	JoySkid = min(skid, 10000);
+}
+
+// [A]
 // DirectInput force (-10000..10000, it saturates there) -> SDL level.
 static int ForceLevel(int magnitude)
 {
@@ -958,7 +986,7 @@ static int ForceLevel(int magnitude)
 }
 
 // [A]
-// The low motor takes the knocks and the rough ground, the high one the hard knocks and a little of the
+// The low motor takes the knocks, the rough ground and, lightly, the skids, the high one the hard knocks and a little of the
 // ground. The length is that of the force feedback effect, so it stops by itself if the updates do.
 // NOTE: not the steering torque: it is there on nearly every frame the car moves, a wheel pulls with it
 // but a pad never stops shaking.
@@ -977,7 +1005,7 @@ static void UpdateRumble(void)
 	low = 0;
 
 	if (JoyJolt)
-		low = RUMBLE_FLOOR + min(JoyJolt, 10000) * (10000 - RUMBLE_FLOOR) / 10000;
+		low = RUMBLE_FLOOR + min(JoyJolt, 10000) * (RUMBLE_MAX - RUMBLE_FLOOR) / 10000;
 
 	high = JoyJolt >= RUMBLE_SMALL_MIN ? low : 0;
 
@@ -992,6 +1020,11 @@ static void UpdateRumble(void)
 
 	if (rough / 2 > high)
 		high = rough / 2;
+
+	if (JoySkid)
+		low = max(low, RUMBLE_FLOOR + JoySkid * RUMBLE_SKID_MAX / 10000);
+
+	JoySkid = 0;
 
 	if (low || rumble_active)
 		SDL_GameControllerRumble(JoyDevice, ForceLevel(low) * 2, ForceLevel(high) * 2, DIRECTION_EFFECT_MS);

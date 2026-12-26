@@ -210,6 +210,7 @@ int LoadSavedOptions(void)
 
 			memcpy(&UserKeys, config_data.UserKeys, sizeof(UserKeys));
 			memcpy(&JoySet, config_data.JoySet, sizeof(JoySet));
+			UpdateSavedJoySet();	// [A]
 
 			if (InputDevice == 2)
 			{

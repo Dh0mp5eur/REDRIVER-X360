@@ -32,6 +32,8 @@ extern int IsJoyKeyPressed(u_char key);
 extern int ReadInput(void);
 extern int SetForceDirection(int x, int y);
 extern void SetForceKnock(int force);
+extern void UpdateSavedJoySet(void);
+extern void SetForceSkid(int skid);
 extern void SetForceRoughGround(int speed);
 extern int SetJoystickDeadZone(void);
 extern int SetJoystickDevice(int device);
