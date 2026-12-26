@@ -1,0 +1,94 @@
+# How the Xbox 360 port works, and how to go on with it
+
+What the player needs is in the [README](../README.md). The game itself is described in [architecture.md](architecture.md).
+
+## 1. Overview
+
+The base is REDRIVER's `game-fixes` branch: the PC game on SDL2, OpenGL and OpenAL. The port keeps the game and replaces these three. What it adds is in `port/`; what it changes in the game is marked `[A]`.
+
+| Folder | What it is |
+| --- | --- |
+| `port/xbox360` | Console: build, SDL on xSDK (time, controllers, threads), log, crash report, sound output; `deploy.py` (FTP), `artwork.py` (Omni360 and Aurora) |
+| `port/render` | `glide_vk.c`, the game's Glide device on Vulkan, in place of `D3DGlide/glide_gl.c`; `gpu_vk.c`, Vulkan itself; shaders |
+| `port/audio` | `al_mix.c`, the OpenAL the game uses, mixed in software at 48 kHz; `reverb.c`, its reverb |
+| `port/common` | `text.c`, text files with Windows line ends, without which every mission plays in Miami; `wav.c` |
+| `port/compat` | Small headers for what is Microsoft's |
+| `port/host` | The game on PC without a window, x86 (little-endian) and PowerPC (big-endian, under qemu) |
+| `port/tests` | Tests, nearly all comparing those two |
+| `port/sources.cmake` | Source files and options of all these builds |
+
+Options that matter: `-funsigned-char` (the opposite of Driver 2), `-frounding-math -ffp-contract=off` (else roads and replays drift), `-ftrivial-auto-var-init=zero` (the game reads variables it never set), `-fno-strict-aliasing -fwrapv -fcommon`.
+
+## 2. Build
+
+Done on Debian 13, under WSL. The compilers, xSDK and vulkan4xenon are those of the Driver 2 port: build them with [its](https://github.com/Dh0mp5eur/REDRIVER2-X360) `port/xbox360/deps.sh`, and put or link that `deps` folder beside this repository, or give it in `DEPS`.
+
+| Command | Use |
+| --- | --- |
+| `port/xbox360/build.sh` | `build-xbox360/default.xex`; log in `build.log` there |
+| `port/xbox360/deploy.py [new] [xex \| log]` | Send the game, the program alone, or print `default.log` |
+| `port/xbox360/where.sh default.log` | Functions and lines of a crash, with the build that crashed |
+| `port/host/build.sh [le \| be \| both]` | The PC versions |
+| `port/render/libs.sh`, then `port/render/build.sh [vk] [be] [gl]` | The PC versions that draw; `gl` is the original renderer, for reference |
+
+The tests need the game's files in `../game/pc/Data_Files`, or `DRIVER_DATA`.
+
+## 3. Test
+
+Change, compare the two PC versions, look at pictures, and only then try on the console.
+
+| Command | Use |
+| --- | --- |
+| `port/tests/trace_all.sh [frames] [sets]` | 76 games, traces compared frame by frame; six minutes for 500 frames, as two groups of sets at once with `JOBS=2`. The number of frames comes first: a set alone is taken for it |
+| `port/tests/menus.sh` | A record with its name, a save in the motel and its loading, the tunnels |
+| `port/tests/trace.sh NAME FRAMES [arguments]` | One of them |
+| `port/tests/sound.sh`, `port/tests/almix.sh` | Sound of both versions; the mixer alone |
+| `HOST_SHOT="600 700" port/render/shot.sh NAME "vk be gl" [arguments]` | Pictures, compared. `shot_all.sh` for a set |
+| `port/tests/artwork.py` | `artwork.py`, against a made-up console |
+| `HOST_CMAKE=-DHOST_ALIGN=ON HOST_BUILD=$PWD/build-host/align port/host/build.sh be` | A version that lists misaligned accesses (`align:`) |
+
+- Arguments: `/mission46` to `/mission49` are Take A Ride in Miami, San Francisco, Los Angeles and New York; add 100 for the night. Also `/interview`, `/credits`. `/motel` crashes when A is pressed: it is a debugging argument, the way through the menus works.
+- `HOST_PAD`, `HOST_ROOFS` and the other variables are at the top of `port/host/stubs/host.h`; `HOST_SETUP` is a command run in the game's folder before it starts.
+- When traces differ, run again with `HOST_DUMP=<frame>`.
+- A very long path to the sources crashes the PC version at its start.
+
+## 4. What must stay true
+
+**Data.** The files are little-endian. `game6.4g/dr_endian.h` converts at loading: `ReadLE` and `WriteLE` take the structure's description (`"2i 4b"`), and stop the program when its size is wrong. The map, the PVS, the packed regions and the keys of replays stay little-endian in memory and are read with `GetLE16` / `GetLE32`. 16-bit textures are native words, palettes and 8-bit textures bytes. Options, records, saves and replays are little-endian on the drive.
+
+**Alignment.** The console refuses a float at an address that isn't a multiple of 4: see `PACKED_FLOAT` in `compiler.c`. x86 and qemu say nothing; use the `HOST_ALIGN` build after any change in how data is read.
+
+**Rendering.** 1280×720; the menus are 640×480 pictures, enlarged. The sun's visible pixels are marked in the picture's alpha and read a few frames later, without waiting. `LoadPage` keeps 48 texture pages: the full screen map loads them one after another in the same texture, and each used to wait for the graphics chip.
+
+**Sound.** Integers only, so that every machine gives the same samples. The mixer has its own thread, and the music another. The reverb follows the game's EFX settings but is not OpenAL Soft's: no echo, no modulation. `GetCoverType` (`effects.c`) tells tunnels from other roofs by their shape; `HOST_ROOFS` lists them.
+
+**Controller.** `gPadOnly` (`input.c`): always selected, no keyboard. The steering force is made for a wheel and is not used; knocks, rough ground and skids shake the pad instead (`RUMBLE_...`).
+
+## 5. Reading default.log
+
+- `[game]`, every 5 seconds: 250 ticks are full speed. `us idle` is what is left of 20,000 a frame.
+- `[render]`: draws, triangles, textures sent, waits.
+- `[sound] a minute`: must say 0 gaps.
+- `[fault]`: a crash, for `where.sh`.
+- `open: NtCreateFile(...) failed` is nearly always harmless: the game looks for many optional files, `Music\Track11` to `Track99` among them.
+- The build date is that of `system_xenon.c`'s last compilation, not of the program.
+- The starting pictures show about 9 frames per second: they are still pictures.
+
+The processor is the limit, not the graphics chip. The worst seen is in Los Angeles by day: 241 frames in 5 seconds, longest frame 25 ms.
+
+## 6. Bugs of the game fixed on the way
+
+Not specific to the console, none proposed to OpenDriver2 yet:
+
+- `clip_poly_info` (`polydraw.c`) had room for 5 points where 6 can come: mission 85 crashed.
+- Road or junction -1 used as an index (`InitNoRoad`, `map.c`).
+- Dead leaves behind the camera (`ProjectVertex`, `debris.c`).
+
+Changed for the console: a record is saved as soon as its name is typed (`AddScore`, `selrace.c`). The original waits for the next game or for the way out of the menus, and a console is often turned off before.
+
+## 7. Left to do
+
+- On the console: New York, a record, a save in the motel, the echo in a tunnel. Then the whole story, 4:3, RGH and JTAG.
+- French version: same levels, other texts, voices and some movies. Not started.
+- An installer that makes the files from the disc, as the Driver 2 port has. Not started.
+- 5.1 sound. Not started.

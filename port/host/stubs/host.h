@@ -12,6 +12,7 @@
  * HOST_DETAIL=0..3       the game's graphics level, its default is 1: no lamps, fog, mirror or sun flare
  * HOST_WAV=file          the sound the game makes (audio.c)
  * HOST_RUMBLE=file       the motors the game asks for, by swap: the big one, the small one (0 to 65535)
+ * HOST_ROOFS=n           at that swap, list the garages and tunnels of the city and exit
  * HOST_VERBOSE=1         one line every 100 swaps, and the files not found
  * HOST_TRACE=file        frame traces (trace.c); HOST_DUMP=n lists all that swap n draws and plays
  */
@@ -21,6 +22,7 @@
 void host_frame(const void *lfb, int width, int height, int depth);
 void host_advance(unsigned ms);
 void host_report(unsigned frame);
+void host_roofs(void);
 unsigned host_ms(void);
 unsigned host_frames(void);
 

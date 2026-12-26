@@ -243,8 +243,14 @@ void host_frame(const void *lfb, int width, int height, int depth)
 	if (lfb && host_shot_wanted(s_frame))
 		shot(lfb, width, height, depth);
 
-	const char *max = getenv("HOST_FRAMES");
+	const char *max = getenv("HOST_FRAMES"), *roofs = getenv("HOST_ROOFS");
 	int last = max && s_frame >= (unsigned)atoi(max);
+
+	if (roofs && s_frame == (unsigned)atoi(roofs))
+	{
+		host_roofs();
+		last = 1;
+	}
 	if (last || (getenv("HOST_VERBOSE") && s_frame % 100 == 0))
 		host_report(s_frame);
 	if (last)

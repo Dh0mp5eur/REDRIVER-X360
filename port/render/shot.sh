@@ -28,6 +28,7 @@ for n in $builds; do
     esac
   done
   chmod -R u+w "$run"
+  [ -n "${HOST_SETUP:-}" ] && (cd "$run" && eval "$HOST_SETUP")	# as in tests/trace.sh
   (
     end=le
     case $n in

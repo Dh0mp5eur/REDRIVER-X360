@@ -19,6 +19,7 @@
 #include "dr_scores.h"
 #include "frontend/name.h"
 #include "frontend/cheats.h"
+#include "frontend/config.h"
 
 void SetOptionsRace(void);
 static void miami1_selfunc(int flag);
@@ -599,9 +600,11 @@ static int city_choosefunc(void)
 	return 1;
 }
 
-// [0x414bdb] [D]
+// [0x414bdb] [D] [A]
 // Enters global_score in its high score table and the best lap in the best lap table if they
 // made it, asking for the player's name, then shows the table.
+// NOTE: [A] the tables are saved here: the original waits for the next game or the way out of the
+// menus (DeInitFrontend), and a console is often turned off before
 void AddScore(void)
 {
 	HIGHSCORE_DATA *score;
@@ -657,6 +660,8 @@ void AddScore(void)
 
 	if (score || best_lap)
 	{
+		UpdateSavedScores();	// [A] see above
+
 		highscore_type = global_score.type;
 		highscore_index = global_score.index;
 		SelectShowHighscore();

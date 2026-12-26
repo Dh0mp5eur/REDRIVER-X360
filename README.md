@@ -1,31 +1,80 @@
-# REDRIVER (Reverse-Engineered Driver)
+# REDRIVER-X360
 
-### Information
-- This is the original **Driver** (Reflections Interactive, 1999), PC version — an
-  **AI-assisted decompilation**: the executable is translated back to C function by function, with
-  an AI agent working from the IDA database under the author's review.
+**English** | [Français](README.fr.md)
 
-- The code keeps the original platform layer (Win32, DirectDraw / Direct3D 6 under the
-  game's own Glide-to-Direct3D layer, DirectInput 5, DirectSound / EAX) in the *master* branch.
-- This specific branch is a *platform-update* - a port to SDL and OpenGL, OpenAL that removes all of the legacy code + game fixes applied on top of it
+A native Xbox 360 port of **Driver** (PC, 1999), based on [REDRIVER](https://github.com/OpenDriver2/REDRIVER), the game's code translated back to C. It is not an emulator: the game is compiled for the console with open tools, [xSDK](https://github.com/xenosworks/xsdk) and [vulkan4xenon](https://github.com/xenosworks/vulkan4xenon), without the Microsoft Xbox 360 SDK.
 
-### How is it done?
-- An IDA database of the PC executable (mapped from iOS version symbols) with recovered names, types and data layout; the source
-  tree is laid out like the original (`game6.4g`), and IDA function folders map to its files.
-- The [REDRIVER2](https://github.com/OpenDriver2/REDRIVER2) reconstruction of Driver 2 (same
-  engine), as well as [OpenDriverTools](https://github.com/OpenDriver2/OpenDriverTools) is used for orientation — names and meanings of constants, structure of tangled code.
+**The game isn't included:** you need your own copy of the PC version. This is an unofficial port, made with an AI (see [Credits](#credits)). REDRIVER's own README is in [README.REDRIVER.md](README.REDRIVER.md).
 
+## State
 
-### How to use
-See [Wiki/Installation Instructions](https://github.com/OpenDriver2/REDRIVER2/wiki/Installation-instructions)
+| | |
+| --- | --- |
+| Menus, training, Take A Ride, driving games | Tested on the console |
+| Miami, San Francisco, Los Angeles | Tested on the console; 50 frames per second, with short dips to about 48 |
+| New York | **Tested on PC only** |
+| Movies, music, sounds, vibration, replays | Tested on the console |
+| Records with a name typed, saves in the motel, echo in tunnels | **Tested on PC only** |
+| Story | Its beginning on the console; the first seconds of 28 missions on PC. Not played to the end |
+| Game version | English PC version. Others not tried |
+| Consoles | One, started with ABadAvatar, in 16:9. RGH, JTAG and 4:3 **not tested** |
 
-### How can I contribute?
-See [Contributing to project](https://github.com/OpenDriver2/REDRIVER2/wiki/Contributing-to-project) page
+## Install
 
-### What's next
-- Verify the decompilation against the original, then port to SDL and OpenGL.
+There is no installer: the game's files are prepared by hand.
 
-### Credits
-- **Reflections Interactive** — the original game
-- **GameLoft** - providing iOS version symbols bundled with executable
-- **Fireboyd78** - mapping iOS symbols onto PC version executable
+1. Take the files of your PC game, as the original installs them (`Data_Files`: `Levels`, `Audio`, `data`, `Scripts`, `ReplayData`, `*.DAT`, `*.map`...). On the disc they are in `DATA1.CAB`, which `unshield` opens on Linux.
+2. Add the disc's `FMVDATA` folder for the movies.
+3. For the music, add the disc's audio tracks as `Music/Track02.wav` to `Track10.wav` (44.1 kHz, 16 bits, stereo). Without them the game is silent but for its effects.
+4. Copy all of it to one folder of the console's hard drive, with `default.xex` in it, and start `default.xex`.
+
+`deploy.py` does the copy over FTP, and only sends what is missing. `new` creates the folder, `xex` sends the program alone:
+
+```bash
+DRIVER_DATA=/path/to/Data_Files XBOX_HOST=<address> XBOX_USER=<name> XBOX_PASS=<password> \
+  XBOX_DIR=<folder on the console> port/xbox360/deploy.py new
+```
+
+## Controls
+
+| Controller | Driving |
+| --- | --- |
+| RT / LT | Accelerate / brake, reverse |
+| Left stick | Steer |
+| A | Steer harder |
+| X | Handbrake |
+| B | Burnout |
+| LB / RB | Look left / right |
+| Y | Look behind |
+| Right stick click | Fixed camera |
+| D-pad up / left | Horn / change view |
+| Back | Cruise control |
+| Start | Pause |
+
+In the menus: A confirms, Y goes back, B erases. To type a name: up and down choose the letter, A adds it, B erases, **Start ends**, Y gives up. All of it can be changed in the options.
+
+## Good to know
+
+- **Graphics.** Lamps, fog, the mirror and the sun are off at first: raise the level in the options.
+- **Records.** At the end of a driving game, choose **Enter Score**, then **Yes** ("No" is selected at first). "Exit" records nothing. No record is kept with the cheats that make the game easier.
+- **Saves.** In the story, in the motel: the television. The story starts with the garage test.
+- **Los Angeles and New York** open with the story, or with the cheat "Open all cities".
+- **Tunnels** have an echo: Clay St above Nob Hill in San Francisco, the Brooklyn-Battery Tunnel in New York. There are none in Miami and Los Angeles, only roofs and garages.
+- `config.dat`, `SAVES/` and `REPLAYDATA/USER/`, beside `default.xex`, are what the player has made: keep them when you update. `deploy.py` leaves them alone.
+- `default.log`, beside `default.xex`, describes the last session.
+
+## Build and go on
+
+[docs/PORTING.md](docs/PORTING.md) tells how to build, how the port works and how to test it.
+
+## Credits
+
+- [REDRIVER](https://github.com/OpenDriver2/REDRIVER) by the OpenDriver2 contributors: the game itself. Its credits are in [README.REDRIVER.md](README.REDRIVER.md).
+- [ctr360](https://github.com/dougieprishpreed/ctr360) by dougieprishpreed: parts of the renderer and of the console's code.
+- [REDRIVER2-X360](https://github.com/Dh0mp5eur/REDRIVER2-X360): the port of Driver 2 this one follows.
+- [xSDK](https://github.com/xenosworks/xsdk), [vulkan4xenon](https://github.com/xenosworks/vulkan4xenon) and [glslang-xenon](https://github.com/xenosworks/glslang-xenon) by xenosworks.
+- [QEMU](https://www.qemu.org/) and [Mesa](https://www.mesa3d.org/), to run and look at the game on PC.
+
+The port was made by Dh0mp5eur with [Claude](https://claude.com/claude-code) (Anthropic), which wrote its code.
+
+License: GPL-3.0, see [LICENSE](LICENSE). *Driver* and its files belong to their owners. This project is not affiliated with them or with Microsoft, and holds none of the game's files.
