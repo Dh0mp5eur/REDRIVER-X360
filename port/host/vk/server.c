@@ -34,7 +34,7 @@ int main(void)
 	static GpuVertex vertices[GPU_MAX_BATCH + 6];
 	static unsigned pixels[1920 * 1080];
 	static unsigned char rgb[GPU_SCREEN_W * GPU_SCREEN_H * 3];
-	int width = 0, height = 0, n, frame;
+	int width = 0, height = 0, shown = 0, n, frame;
 
 	/* As the game's FPUInit: a software Vulkan in the game's own program rounds so too, and the pictures
 	 * can be compared. A real chip doesn't mind. */
@@ -98,8 +98,16 @@ int main(void)
 				gpu_draw_picture(v[0], (unsigned char *)pixels, v[1], v[2], v[3], v[4], v[5], v[6]);
 				break;
 			}
-			case PIPE_COUNTED: n = gpu_counted(); reply(&n, 4); break;
-			case PIPE_PRESENT: gpu_present(word()); break;
+			case PIPE_COUNTED:	/* the sun: the log tells when it hides */
+			{
+				static int last = -1;
+
+				n = gpu_counted(); reply(&n, 4);
+				if (n != last)
+					fprintf(stderr, "[render] picture %d: %d pixels counted\n", shown, last = n);
+				break;
+			}
+			case PIPE_PRESENT: gpu_present(word()); shown++; break;
 			case PIPE_SCREEN: gpu_read_screen(rgb); reply(rgb, sizeof(rgb)); break;
 			default: fprintf(stderr, "server: unknown call %d\n", n); _exit(1);
 		}

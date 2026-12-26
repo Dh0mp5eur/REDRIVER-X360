@@ -545,7 +545,9 @@ int JClipCheck;
 float lit_vertex_color;		// the car shine colour (DrawCarModel)
 struc_11D9060 stru_11D9060[256];	// the car shine texture u, v per point normal
 
-VINF clip_poly_info[5];
+// NOTE: [A] 6, it was 5: a quad with opposite corners behind the near plane clips to 6 points, and
+// the last one overwrote what followed (polyblock: a crash in mission 85). 6 are not drawn.
+VINF clip_poly_info[6];
 int num_clip_poly_points;
 VINF *clip_ptr;
 
