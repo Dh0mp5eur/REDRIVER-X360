@@ -11,6 +11,8 @@ enum
 {
 	GPU_SCREEN_W = 1280, GPU_SCREEN_H = 720,	/* the picture shown; frames are scaled to fit */
 	GPU_TEXTURE_SIZE = 256,
+	GPU_LEVELS = 5,					/* 256 to 16 */
+	GPU_LEVEL_TEXELS = 65536 + 16384 + 4096 + 1024 + 256,
 	GPU_MAX_TEXTURES = 2048,
 	GPU_MAX_LAMPS = 20,
 	GPU_MAX_BATCH = 4500,			/* vertices */
@@ -56,7 +58,7 @@ typedef struct GpuState
 	int clip[4];					/* x, y, width, height */
 	float alpha_ref;				/* draws the alphas below it, 0 to 255 */
 	float fog_colour[3], fog_scale;	/* 0: no fog. Else what w is multiplied by for the table */
-	float fade_scale, fade_start, fade_range, fade_cell;	/* range 0: no fade */
+	float fade_scale, fade_start, fade_range;	/* goes out from start on, by scale * w; range 0: no fade */
 } GpuState;
 
 /* Frames 0 and 1. 0 if it fails. */
@@ -67,6 +69,8 @@ void gpu_close(void);				/* the frames go; textures are the caller's */
 int gpu_create_texture(void);
 void gpu_destroy_texture(int texture);
 void gpu_load_texture(int texture, const unsigned short *texels);
+/* With its smaller levels, one after the other, GPU_LEVEL_TEXELS in all: 1555, or wide: 0xAARRGGBB words */
+void gpu_load_levels(int texture, int wide, const void *texels);
 
 void gpu_set_fog(const float table[64]);
 /* position: x, y, z in camera space and 1 / range^2; colour: 0 to 1, the fourth unused */

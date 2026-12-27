@@ -58,6 +58,24 @@ int main(void)
 					texels[i] = texels[i] >> 8 | texels[i] << 8;
 				gpu_load_texture(n, texels);
 				break;
+			case PIPE_LEVELS:
+			{
+				static unsigned levels[GPU_LEVEL_TEXELS];
+				const int wide = (n = word(), word());
+
+				if (wide)
+					words(levels, GPU_LEVEL_TEXELS);
+				else
+				{
+					unsigned short *narrow = (unsigned short *)levels;
+
+					bytes(levels, GPU_LEVEL_TEXELS * 2);
+					for (int i = 0; i < GPU_LEVEL_TEXELS && s_swap; i++)
+						narrow[i] = narrow[i] >> 8 | narrow[i] << 8;
+				}
+				gpu_load_levels(n, wide, levels);
+				break;
+			}
 			case PIPE_FOG: { float table[64]; words(table, 64); gpu_set_fog(table); break; }
 			case PIPE_LAMPS:
 			{

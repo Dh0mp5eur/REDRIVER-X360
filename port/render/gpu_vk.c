@@ -30,9 +30,16 @@ enum
 	SLOTS = 2,
 	VERTEX_BYTES = 6 * 1024 * 1024,		/* a slot's */
 	CONSTANT_BYTES = 1024 * 1024,
-	UPLOAD_BYTES = 8 * 1024 * 1024,		/* two frames at 1280x720 */
 	TEXEL_BYTES = 4 * 1024 * 1024,		/* 32 textures */
 	TEXTURE_BYTES = GPU_TEXTURE_SIZE * GPU_TEXTURE_SIZE * 2,
+	ANISOTROPY = 4,
+#ifdef HOST_VK
+	MAX_W = 2560, MAX_H = 1440,			/* four pixels for one, to compare with */
+	UPLOAD_BYTES = 32 * 1024 * 1024,
+#else
+	MAX_W = 1920, MAX_H = 1080,
+	UPLOAD_BYTES = 8 * 1024 * 1024,		/* two frames at 1280x720 */
+#endif
 	PICTURE_W = 640, PICTURE_H = 512,	/* the largest gpu_draw_picture */
 	SETS_PER_POOL = 256, MAX_POOLS = 64,
 	PIPELINES = 1024
@@ -50,10 +57,10 @@ typedef struct
 	VkImage image; VkDeviceMemory memory; VkImageView view; VkFramebuffer framebuffer; VkImageLayout layout;
 	VkDescriptorSet set[4];				/* by filter, made when first used */
 	int pool[4];
-	unsigned w, h; int kind;
+	unsigned w, h; int kind, levels, wide;
 } Target;
 typedef struct { VkCommandBuffer cmd; VkFence fence; int pending, counting, count_area; } Slot;
-typedef struct { float view[4], fog[4], fade[4]; float alpha_ref, unused[3]; int lamps, unused2[3]; } Push;
+typedef struct { float view[4], fog[4], fade[4]; float alpha_ref, solid, unused[2]; int lamps, unused2[3]; } Push;
 typedef struct { unsigned key; VkPipeline pipeline; } Pipeline;
 
 static struct
@@ -64,14 +71,14 @@ static struct
 	VkDescriptorSetLayout image_layout, constant_layout; VkPipelineLayout layout;
 	VkDescriptorPool pools[MAX_POOLS]; int pool_used[MAX_POOLS];
 	VkDescriptorPool constant_pool; VkDescriptorSet constants;
-	VkSampler samplers[4], edge_samplers[4];
+	VkSampler samplers[4], level_samplers[4], edge_samplers[4];	/* level_samplers: only 3 */
 	VkShaderModule vertex[2], fragment[SHADERS];
 	Pipeline pipelines[PIPELINES]; int pipeline_count;
 	Buffer vertices, constant_buffer, uploads, texels, count_buffer, screen_buffer;
 	Slot slots[SLOTS]; unsigned slot;
 	VkQueryPool clocks; float clock_ns;	/* a slot's start and end on the GPU; none if it can't tell */
 	unsigned vertex_cursor, constant_cursor, upload_cursor, texel_cursor;
-	int recording;
+	int recording, anisotropy;
 
 	Target frames[2], swap[3], back, picture; unsigned swap_count;
 	VkImage depth; VkDeviceMemory depth_memory; VkImageView depth_view;
@@ -144,19 +151,19 @@ static void create_buffer(Buffer *b, unsigned bytes, VkBufferUsageFlags usage, i
 	VK(vkMapMemory(v.device, b->memory, 0, VK_WHOLE_SIZE, 0, (void **)&b->map));
 }
 
-static VkImageView create_view(VkImage image, VkFormat format, VkImageAspectFlags aspect)
+static VkImageView create_view(VkImage image, VkFormat format, VkImageAspectFlags aspect, int levels)
 {
 	VkImageViewCreateInfo info = { VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
 	VkImageView view;
 
 	info.image = image; info.viewType = VK_IMAGE_VIEW_TYPE_2D; info.format = format;
 	info.subresourceRange.aspectMask = aspect;
-	info.subresourceRange.levelCount = info.subresourceRange.layerCount = 1;
+	info.subresourceRange.levelCount = levels; info.subresourceRange.layerCount = 1;
 	VK(vkCreateImageView(v.device, &info, 0, &view));
 	return view;
 }
 
-static VkImage create_image(unsigned w, unsigned h, VkFormat format, VkImageUsageFlags usage, VkDeviceMemory *memory)
+static VkImage create_image(unsigned w, unsigned h, VkFormat format, VkImageUsageFlags usage, int levels, VkDeviceMemory *memory)
 {
 	VkImageCreateInfo info = { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
 	VkMemoryAllocateInfo allocate = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
@@ -165,7 +172,7 @@ static VkImage create_image(unsigned w, unsigned h, VkFormat format, VkImageUsag
 
 	info.imageType = VK_IMAGE_TYPE_2D; info.format = format;
 	info.extent.width = w; info.extent.height = h; info.extent.depth = 1;
-	info.mipLevels = info.arrayLayers = 1; info.samples = VK_SAMPLE_COUNT_1_BIT;
+	info.mipLevels = levels; info.arrayLayers = 1; info.samples = VK_SAMPLE_COUNT_1_BIT;
 	info.tiling = VK_IMAGE_TILING_OPTIMAL; info.usage = usage;
 	VK(vkCreateImage(v.device, &info, 0, &image));
 	vkGetImageMemoryRequirements(v.device, image, &need);
@@ -188,11 +195,13 @@ static void create_framebuffer(Target *t)
 
 static void create_target(Target *t, unsigned w, unsigned h, int kind, VkFormat format, int drawn)
 {
+	const int levels = t->levels > 1 ? t->levels : 1, wide = t->wide;	/* set before for a texture */
+
 	memset(t, 0, sizeof(*t));
-	t->w = w; t->h = h; t->kind = kind;
+	t->w = w; t->h = h; t->kind = kind; t->levels = levels; t->wide = wide;
 	t->image = create_image(w, h, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-		(drawn ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0), &t->memory);
-	t->view = create_view(t->image, format, VK_IMAGE_ASPECT_COLOR_BIT);
+		(drawn ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0), levels, &t->memory);
+	t->view = create_view(t->image, format, VK_IMAGE_ASPECT_COLOR_BIT, levels);
 	if (drawn)
 		create_framebuffer(t);
 }
@@ -218,7 +227,7 @@ static void destroy_target(Target *t)
 /* Textures repeat, as OpenGL's do when nothing is asked; pictures stop at their edges. */
 static VkDescriptorSet image_set(Target *t, int smooth, int edge)
 {
-	VkDescriptorImageInfo image = { (edge ? v.edge_samplers : v.samplers)[smooth], t->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+	VkDescriptorImageInfo image = { (edge ? v.edge_samplers : t->levels > 1 && smooth == 3 ? v.level_samplers : v.samplers)[smooth], t->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 	VkDescriptorSetAllocateInfo allocate = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
 	VkWriteDescriptorSet write = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
 	int i = 0;
@@ -498,7 +507,7 @@ static void set_layout(Target *t, VkImageLayout layout)
 	barrier.oldLayout = t->layout; barrier.newLayout = layout;
 	barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 	barrier.image = t->image; barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-	barrier.subresourceRange.levelCount = barrier.subresourceRange.layerCount = 1;
+	barrier.subresourceRange.levelCount = t->levels; barrier.subresourceRange.layerCount = 1;
 	vkCmdPipelineBarrier(cmd(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, 0, 0, 0, 1, &barrier);
 	t->layout = layout;
 }
@@ -622,6 +631,7 @@ static void create_device(void)
 	VkInstanceCreateInfo instance = { VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
 	VkDeviceQueueCreateInfo queue = { VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO };
 	VkDeviceCreateInfo device = { VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO };
+	VkPhysicalDeviceFeatures has, wanted = { 0 };
 	uint32_t count = 1;
 	float priority = 1;
 	VkResult found;
@@ -634,6 +644,9 @@ static void create_device(void)
 	if (!count || (found != VK_SUCCESS && found != VK_INCOMPLETE))
 		check(VK_ERROR_INITIALIZATION_FAILED, "vkEnumeratePhysicalDevices");
 	queue.queueCount = 1; queue.pQueuePriorities = &priority;
+	vkGetPhysicalDeviceFeatures(v.physical, &has);
+	v.anisotropy = wanted.samplerAnisotropy = has.samplerAnisotropy;
+	device.pEnabledFeatures = &wanted;
 	device.queueCreateInfoCount = 1; device.pQueueCreateInfos = &queue;
 	device.enabledExtensionCount = extensions; device.ppEnabledExtensionNames = device_extensions;
 	VK(vkCreateDevice(v.physical, &device, 0, &v.device));
@@ -651,7 +664,7 @@ static void create_swapchain(void)
 	{
 		VkDeviceMemory memory;
 
-		images[i] = create_image(GPU_SCREEN_W, GPU_SCREEN_H, FRAME_FORMAT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, &memory);
+		images[i] = create_image(GPU_SCREEN_W, GPU_SCREEN_H, FRAME_FORMAT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, 1, &memory);
 	}
 #else
 	uint32_t count = 1;
@@ -683,7 +696,8 @@ static void create_swapchain(void)
 		Target *t = &v.swap[i];
 
 		t->image = images[i]; t->w = GPU_SCREEN_W; t->h = GPU_SCREEN_H; t->kind = PASS_COLOUR;
-		t->view = create_view(t->image, FRAME_FORMAT, VK_IMAGE_ASPECT_COLOR_BIT);
+		t->levels = 1;
+		t->view = create_view(t->image, FRAME_FORMAT, VK_IMAGE_ASPECT_COLOR_BIT, 1);
 		create_framebuffer(t);
 	}
 }
@@ -729,6 +743,12 @@ static void create_layouts(void)
 			i & 4 ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT;
 		VK(vkCreateSampler(v.device, &sampler, 0, i & 4 ? &v.edge_samplers[i & 3] : &v.samplers[i]));
 	}
+	/* The smaller levels, blended; more samples along what is seen at a low angle keep the roads sharp. */
+	sampler.minFilter = sampler.magFilter = VK_FILTER_LINEAR; sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+	sampler.addressModeU = sampler.addressModeV = sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+	sampler.maxLod = GPU_LEVELS - 1;
+	sampler.anisotropyEnable = v.anisotropy; sampler.maxAnisotropy = v.anisotropy ? ANISOTROPY : 1;
+	VK(vkCreateSampler(v.device, &sampler, 0, &v.level_samplers[3]));
 }
 
 static void upload_texture(Target *t, const unsigned short *texels);
@@ -810,13 +830,13 @@ void gpu_close(void)
 
 int gpu_open(int width, int height)
 {
-	if (width < 1 || height < 1 || width > 1920 || height > 1080)
+	if (width < 1 || height < 1 || width > MAX_W || height > MAX_H)
 		return 0;
 	if (!v.device)
 		start();
 	gpu_close();
-	v.depth = create_image(width, height, DEPTH_FORMAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &v.depth_memory);
-	v.depth_view = create_view(v.depth, DEPTH_FORMAT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
+	v.depth = create_image(width, height, DEPTH_FORMAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, 1, &v.depth_memory);
+	v.depth_view = create_view(v.depth, DEPTH_FORMAT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 1);
 	for (int i = 0; i < 2; i++)
 	{
 		create_target(&v.frames[i], width, height, PASS_FRAME, FRAME_FORMAT, 1);
@@ -982,11 +1002,24 @@ void gpu_destroy_texture(int texture)
 	v.texture_count--;
 }
 
+/* Another number of levels or format. It waits for the GPU: as a city loads, and once at most for a
+ * texture that changes in the game. */
+static void remake_texture(Target *t, int levels, int wide)
+{
+	if (t->levels == levels && t->wide == wide)
+		return;
+	finish();
+	destroy_target(t);
+	t->levels = levels; t->wide = wide;
+	create_target(t, GPU_TEXTURE_SIZE, GPU_TEXTURE_SIZE, PASS_COLOUR, wide ? VK_FORMAT_B8G8R8A8_UNORM : VK_FORMAT_A1R5G5B5_UNORM_PACK16, 0);
+}
+
 static void upload_texture(Target *t, const unsigned short *texels)
 {
 	const unsigned offset = room(&v.texel_cursor, TEXTURE_BYTES, 4096, TEXEL_BYTES);
 	VkBufferImageCopy region;
 
+	remake_texture(t, 1, 0);
 	memcpy(v.texels.map + offset, texels, TEXTURE_BYTES);
 	set_layout(t, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 	copy_region(&region, offset, GPU_TEXTURE_SIZE, GPU_TEXTURE_SIZE, GPU_TEXTURE_SIZE);
@@ -999,6 +1032,37 @@ void gpu_load_texture(int texture, const unsigned short *texels)
 {
 	if (texture > 0 && texture < v.texture_top && v.textures[texture].image)
 		upload_texture(&v.textures[texture], texels);
+}
+
+void gpu_load_levels(int texture, int wide, const void *texels)
+{
+	const unsigned size = wide ? 4 : 2;
+	VkBufferImageCopy regions[GPU_LEVELS];
+	unsigned offset;
+	Target *t;
+
+	if (texture < 1 || texture >= v.texture_top || !v.textures[texture].image)
+		return;
+	t = &v.textures[texture];
+	remake_texture(t, GPU_LEVELS, wide);
+	offset = room(&v.texel_cursor, GPU_LEVEL_TEXELS * size, 4096, TEXEL_BYTES);
+	if (wide)
+		for (int i = 0; i < GPU_LEVEL_TEXELS; i++)
+			((unsigned *)(v.texels.map + offset))[i] = bgrx(((const unsigned *)texels)[i]);
+	else
+		memcpy(v.texels.map + offset, texels, GPU_LEVEL_TEXELS * size);
+	set_layout(t, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+	for (int i = 0; i < GPU_LEVELS; i++)
+	{
+		const unsigned side = GPU_TEXTURE_SIZE >> i;
+
+		copy_region(&regions[i], offset, side, side, side);
+		regions[i].imageSubresource.mipLevel = i;
+		offset += side * side * size;
+	}
+	vkCmdCopyBufferToImage(cmd(), v.texels.buffer, t->image, t->layout, GPU_LEVELS, regions);
+	set_layout(t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+	s_stats.textures++;
 }
 
 /* ----------------------------------------------------------------- drawing */
@@ -1097,6 +1161,7 @@ void gpu_draw(int frame, const GpuState *s, const GpuVertex *vertices, int count
 	Target *t = &v.frames[frame];
 	Target *texture = s->texture > 0 && s->texture < v.texture_top && v.textures[s->texture].image ? &v.textures[s->texture] : &v.black;
 	const VkRect2D clip = clip_rect(t, s->clip);
+	int blend = s->blend;
 	const int lamps = s->lit && v.lamp_count, shader = s->mode * 16 + (s->alpha_ref < GPU_ALPHA_REF_OFF) +
 		(s->fog_scale != 0) * 2 + lamps * 4 + (s->fade_range > 0) * 8;
 	Push push = { { 2.0f / t->w, 2.0f / t->h, s->flipped ? -1.0f : 1.0f, 0 },
@@ -1107,7 +1172,12 @@ void gpu_draw(int frame, const GpuState *s, const GpuVertex *vertices, int count
 	if (s->fade_range > 0)
 	{
 		push.fade[0] = s->fade_scale; push.fade[1] = s->fade_start;
-		push.fade[2] = 1 / s->fade_range; push.fade[3] = 1 / s->fade_cell;
+		push.fade[2] = 1 / s->fade_range; push.fade[3] = blend != GPU_BLEND_OFF && blend != GPU_BLEND_ALPHA;
+	}
+	/* over what is behind it, the sky first of all: the fade, and the edges of what is cut out */
+	if (blend == GPU_BLEND_OFF && (s->fade_range > 0 || s->alpha_ref < GPU_ALPHA_REF_OFF))
+	{
+		push.solid = 1; blend = GPU_BLEND_ALPHA;
 	}
 	push.alpha_ref = s->alpha_ref < GPU_ALPHA_REF_OFF ? s->alpha_ref : 0;
 	push.lamps = lamps ? v.lamp_count : 0;
@@ -1141,7 +1211,7 @@ void gpu_draw(int frame, const GpuState *s, const GpuVertex *vertices, int count
 		const uint32_t offsets[2] = { v.fog_offset, v.lamp_offset };
 		vkCmdBindDescriptorSets(cmd(), VK_PIPELINE_BIND_POINT_GRAPHICS, v.layout, 1, 1, &v.constants, 2, offsets);
 	}
-	draw_vertices(t, pipeline_key(PASS_FRAME, shader, s->blend, s->cull, s->lines != 0, s->depth_test != 0, s->depth_write != 0, s->depth_func & 7),
+	draw_vertices(t, pipeline_key(PASS_FRAME, shader, blend, s->cull, s->lines != 0, s->depth_test != 0, s->depth_write != 0, s->depth_func & 7),
 		image_set(texture, s->smooth & 3, 0), &clip, &push, vertices, count);
 }
 

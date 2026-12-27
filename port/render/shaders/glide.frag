@@ -1,7 +1,8 @@
 #version 450
 // The pixel shader of glide_gl.c, its choices made when it is built: D1_MODE 0 the colour, 1 the
 // texture times it, 2 the colour squared with the texture's alpha; D1_TEST the alpha test; D1_FOG;
-// D1_LAMPS the light of the lamps at each pixel; D1_FADE the pattern far polygons go out through.
+// D1_LAMPS the light of the lamps at each pixel; D1_FADE the
+// transparency far polygons go out with.
 // No operation on bits, and gl_FragCoord only for x and y: Xenos and xost have no more.
 #if D1_MODE > 0
 layout(set=0,binding=0) uniform sampler2D image;
@@ -14,8 +15,9 @@ layout(set=1,binding=1) uniform Lamps { vec4 position[20]; vec4 colour[20]; } la
 #endif
 layout(push_constant) uniform Push {
     layout(offset=16) vec4 fogColour; // the scale of w in w
-    vec4 fade;                        // the scale of w, start, 1 / range, 1 / cell
+    vec4 fade;                        // the scale of w, start, 1 / range, 1 if the colour is what is blended
     float alphaRef;
+    float solid;                      // 1: nothing else is blended, the alpha is the fade
     layout(offset=64) int lampCount;
 } p;
 layout(location=0) in vec4 rgba;
@@ -53,16 +55,16 @@ void main() {
 #endif
 #endif
     float drop = -1.0;
-#if D1_FADE
-    // glide_gl.c's 4x4 Bayer matrix, worked out
-    vec2 q = fract(floor(gl_FragCoord.xy * p.fade.w) * 0.25) * 4.0;
-    vec2 high = floor(q * 0.5);
-    vec2 low = q - high * 2.0;
-    float bayer = 8.0 * abs(low.x - low.y) + 4.0 * low.y + 2.0 * abs(high.x - high.y) + high.y;
-    drop = max(drop, (p.fade.x * uvw.w - p.fade.y) * p.fade.z - (bayer + 0.5) / 16.0);
-#endif
 #if D1_TEST
-    drop = max(drop, c.a * 255.0 - p.alphaRef);
+    // The edge of what is cut out goes over a pixel instead of along whole ones, when nothing else is
+    // blended. The game's alpha is 1 where nothing is.
+    float edge = c.a - p.alphaRef / 255.0;
+    float cover = clamp(0.5 - edge / max(fwidth(c.a), 0.004), 0.0, 1.0);
+    drop = max(drop, p.solid > 0.0 ? 0.2 - cover : edge);
+#endif
+#if D1_FADE
+    float there = clamp(1.0 - (p.fade.x * uvw.w - p.fade.y) * p.fade.z, 0.0, 1.0);
+    drop = max(drop, 0.004 - there);
 #endif
 #if D1_TEST || D1_FADE
     if (drop >= 0.0) discard;
@@ -74,6 +76,14 @@ void main() {
     float at = clamp(4.0 * k + 8.0 - exp2(3.0 + k) / w, 0.0, 63.0);
     vec4 entry = fog.table[int(at)];
     c.rgb = mix(c.rgb, p.fogColour.rgb, mix(entry.x, entry.y, fract(at)));
+#endif
+#if D1_FADE
+    c = vec4(c.rgb * max(there, 1.0 - p.fade.w), max(c.a, p.solid) * there);
+#elif D1_TEST
+    c.a = max(c.a, p.solid);
+#endif
+#if D1_TEST
+    c.a *= mix(1.0, cover, p.solid);
 #endif
     result = c;
 }

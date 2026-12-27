@@ -1230,6 +1230,12 @@ static void FX_CALL gl_TexDownloadMipMap(GrChipID_t tmu, FxU32 startAddress, FxU
 }
 
 // As the D3D path: an 8 bit texture only marks its surface, the copies are there already.
+// [A]
+// Only the port's renderer makes smaller levels
+void gl_BeginLevelTextures(int on)
+{
+}
+
 void gl_TexDownloadMipMapSet(GrChipID_t tmu, FxU32 startAddress, FxU32 evenOdd, GrTexInfo *info, int tset)
 {
 	GLEMULTEXTURE *set;

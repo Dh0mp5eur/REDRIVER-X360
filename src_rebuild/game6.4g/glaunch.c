@@ -1315,6 +1315,7 @@ void Game_Draw(void)
 		if (gRealTimeLights == 1)
 			ProcessLamps();
 
+		DrawHorizon();		// NOTE: [A] was after DrawWater, see there
 		DrawTargetArrows();
 		DrawMap(1);
 		DrawMoveableObjects();
@@ -1365,7 +1366,6 @@ void Game_Draw(void)
 		if (do_fogging)
 			DrawSubmergedObjects = submerged;
 
-		DrawHorizon();
 		DrawSmashable_sprites(1);
 
 		if (do_fogging)

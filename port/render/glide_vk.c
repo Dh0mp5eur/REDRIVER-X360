@@ -29,7 +29,10 @@
 #include "D3DGlide/glide_ptrs.h"
 #include "D3DGlide/glide_gl.h"
 
+#include "map.h"
+
 #include "gpu.h"
+#include "mips.h"
 #ifdef HOST_VK
 #include "host.h"
 #endif
@@ -161,6 +164,10 @@ static GrDepthBufferMode_t gl_last_depthbuffer_mode;
 static unsigned short gl_texlookup16[65536];
 static unsigned short gl_mipmap[TEXTURE_SIZE * TEXTURE_SIZE];
 
+// mips.c: the texture set its rectangles are of
+static int gl_rects_tset = -1;
+static int gLoadingLevelTextures;
+
 //------------------------------------------------------------------------------------------
 // Set up
 
@@ -247,7 +254,8 @@ static float ViewScale(void)
 	return (float)gl_width / 640.0f;
 }
 
-// The pattern keeps the size of a pixel at 640x480, whatever the resolution
+// NOTE: the OpenGL device drops pixels through a pattern fixed to the screen, which sparkles as the car
+// moves. Here they go transparent over the sky, which is drawn first (DrawHorizon).
 static void UpdateFarFade(void)
 {
 	float scale;
@@ -257,7 +265,6 @@ static void UpdateFarFade(void)
 	gl_state.fade_scale = gl_screen_scale * scale;
 	gl_state.fade_start = gl_far_fade * (1.0f - FAR_FADE_PART);
 	gl_state.fade_range = gl_far_fade * FAR_FADE_PART;
-	gl_state.fade_cell = scale < 1.0f ? 1.0f : (float)floor(scale + 0.5f);
 }
 
 // The copies of the frames, for this size. Both frames start black.
@@ -701,6 +708,59 @@ FxBool gl_LfbLockInfo(GrBuffer_t buffer, LFB_INFO *info)
 //------------------------------------------------------------------------------------------
 // Textures
 
+// The smaller levels are made while a level file's textures are read, their places in the page known by
+// then (ReadLevelFile). What is loaded later, in the game, has only its full size.
+static void LoadTexels(int image, const unsigned short *texels, int tset)
+{
+	static MipRect rects[1024];
+	const MipLevels *levels;
+	const TEX_INFO *info;
+	int count;
+	int i;
+
+#ifdef HOST_VK
+	if (host_plain())
+		gLoadingLevelTextures = 0;
+#endif
+
+	if (!gLoadingLevelTextures || tinfo_block == NULL)
+	{
+		gpu_load_texture(image, texels);
+		return;
+	}
+
+	if (tset != gl_rects_tset)
+	{
+		count = 0;
+
+		for (i = 0, info = tinfo_block; i < num_textures && count < 1024; i++, info++)
+		{
+			if (info->tset == tset)
+			{
+				// w and h are one less
+				rects[count].x = info->u;
+				rects[count].y = info->v;
+				rects[count].w = info->w + 1;
+				rects[count].h = info->h + 1;
+				count++;
+			}
+		}
+
+		mips_set_rects(rects, count);
+		gl_rects_tset = tset;
+	}
+
+	levels = mips_make(texels);
+	gpu_load_levels(image, levels->wide, &levels->texels);
+}
+
+// A new level: other textures under the same numbers
+void gl_BeginLevelTextures(int on)
+{
+	gLoadingLevelTextures = on;
+	gl_rects_tset = -1;
+}
+
 // As BlitMipmap8. The original has a transparent palette index in it, but set to -1, which a byte
 // never is, so the alpha bit stays 0 and the alpha test lets everything through.
 static void BlitMipmap8(const unsigned char *src, const unsigned char *palette, unsigned short *dst)
@@ -724,7 +784,7 @@ static void MakeCopy(GLEMULTEXTURE *copy, const unsigned char *pixels)
 	copy->content = 0;
 
 	BlitMipmap8(pixels, copy->palette_copy, gl_mipmap);
-	gpu_load_texture(copy->image, gl_mipmap);
+	LoadTexels(copy->image, gl_mipmap, copy->tset);
 }
 
 // Gives a copy that is about to be drawn with its new palette. The GPU may still be drawing the last
@@ -867,7 +927,7 @@ void gl_ReleaseEmulatedTextures(void)
 // Texture memory is emulated as on the D3D path: the address selects the surface.
 // NOTE: an 8 bit texture with no emulated copy is left out, in glide2x.c it is written as it is into
 // a 16 bit surface
-static void FX_CALL gl_TexDownloadMipMap(GrChipID_t tmu, FxU32 startAddress, FxU32 evenOdd, GrTexInfo *info)
+static void DownloadPage(FxU32 startAddress, GrTexInfo *info, int tset)
 {
 	FxU32 surface;
 
@@ -884,12 +944,17 @@ static void FX_CALL gl_TexDownloadMipMap(GrChipID_t tmu, FxU32 startAddress, FxU
 	if (surface >= MAX_TEXTURES || info->largeLod != GR_LOD_256)
 		return;
 
-	gpu_load_texture(gl_textures[surface].image, info->data);
+	LoadTexels(gl_textures[surface].image, info->data, tset);
 
 	gl_textures[surface].emulated = 0;
 	gl_textures[surface].palette2 = -1;
 	gl_textures[surface].emultexture = NULL;
 	gl_textures[surface].copy2 = NULL;
+}
+
+static void FX_CALL gl_TexDownloadMipMap(GrChipID_t tmu, FxU32 startAddress, FxU32 evenOdd, GrTexInfo *info)
+{
+	DownloadPage(startAddress, info, -1);
 }
 
 // As the D3D path: an 8 bit texture only marks its surface, the copies are there already.
@@ -905,7 +970,7 @@ void gl_TexDownloadMipMapSet(GrChipID_t tmu, FxU32 startAddress, FxU32 evenOdd, 
 
 	if (info->format != GR_TEXFMT_P_8)
 	{
-		gl_TexDownloadMipMap(tmu, startAddress, evenOdd, info);
+		DownloadPage(startAddress, info, tset);
 		return;
 	}
 
@@ -1526,6 +1591,9 @@ static int TextureStageMode(void)
 
 static void DrawVertices(int lines, int mode, const GpuVertex *v, int count)
 {
+	union { float f; int i; } limit;
+	float fade_range;
+	int far;
 	int i;
 
 	SendLfb(gl_back);
@@ -1541,12 +1609,32 @@ static void DrawVertices(int lines, int mode, const GpuVertex *v, int count)
 	for (i = 0; i < count && !gl_state.lit; i++)
 		gl_state.lit = v[i].lit != 0.0f;
 
+	// only what has a vertex on the last stretch pays for the fade
+	// NOTE: numbers above 0 compare as integers do, without a branch
+	fade_range = gl_state.fade_range;
+
+	if (fade_range > 0.0f && gl_state.fade_scale > 0.0f)
+	{
+		limit.f = gl_state.fade_scale / gl_state.fade_start;
+		far = 0;
+
+		for (i = 0; i < count; i++)
+			far |= ((const int *)&v[i].rhw)[0] - limit.i;
+
+		if (far >= 0)
+			gl_state.fade_range = 0.0f;
+	}
+
 #ifdef HOST_VK
 	if (host_skips_drawing())
+	{
+		gl_state.fade_range = fade_range;
 		return;
+	}
 #endif
 
 	gpu_draw(gl_back, &gl_state, v, count);
+	gl_state.fade_range = fade_range;
 
 	gl_lfb_valid[gl_back] = 0;
 }

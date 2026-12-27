@@ -518,6 +518,7 @@ void gl_RepaintWindow(void) {}
 void gl_SetScreenScale(float scale) {}
 void gl_SetFullFog(int full) {}
 void gl_SetFarFade(float far_dist) {}
+void gl_BeginLevelTextures(int on) {}
 void gl_SetVertexAlpha(int on) {}
 int gl_CreateEmulatedTexture(int tset, unsigned char *data, int palette, char *palette_data)
 {

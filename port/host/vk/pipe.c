@@ -98,6 +98,12 @@ void gpu_load_texture(int texture, const unsigned short *texels)
 	words(texels, GPU_TEXTURE_SIZE * GPU_TEXTURE_SIZE / 2);
 }
 
+void gpu_load_levels(int texture, int wide, const void *texels)
+{
+	SEND(PIPE_LEVELS, texture, wide);
+	words(texels, wide ? GPU_LEVEL_TEXELS : GPU_LEVEL_TEXELS / 2);
+}
+
 void gpu_set_fog(const float table[64])
 {
 	SEND(PIPE_FOG);

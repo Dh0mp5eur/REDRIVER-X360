@@ -179,6 +179,15 @@ static unsigned next_shot(unsigned frame)
 int host_shot_wanted(unsigned frame) { return next_shot(frame) == frame; }
 
 /* Drawing in software is slow: with HOST_SHOT, only the frames just before those saved are drawn. */
+int host_plain(void)
+{
+	static int plain = -1;
+
+	if (plain < 0)
+		plain = getenv("HOST_PLAIN") != NULL;
+	return plain;
+}
+
 int host_skips_drawing(void)
 {
 	static int all = -1;

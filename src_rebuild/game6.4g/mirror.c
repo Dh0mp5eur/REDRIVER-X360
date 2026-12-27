@@ -124,6 +124,7 @@ void DrawRearViewMirror(void)
 
 		SetupFrustrum();
 
+		DrawHorizon();		// NOTE: [A] was after DrawWater, see there
 		DrawMap(1);
 		DrawMoveableObjects();
 		DrawSmashable_sprites(0);
@@ -160,8 +161,6 @@ void DrawRearViewMirror(void)
 
 		if (do_fogging)
 			DrawSubmergedObjects = oldSubmergedObjects;		// oh shut up
-
-		DrawHorizon();
 
 		if (do_fogging)
 			grFogMode(GR_FOG_DISABLE);

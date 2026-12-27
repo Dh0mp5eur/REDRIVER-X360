@@ -908,6 +908,37 @@ void ProcessTextureInfoLump(FILE *f, int size)
 		num_textures = 0;
 }
 
+// [A]
+// The textures' places in their pages, which come after the pages in a level file: the port's renderer
+// makes the pages' smaller levels from them as they load.
+static void ReadTextureInfoAhead(FILE *file, int num_lumps)
+{
+	int lumpType;
+	int lumpSize;
+	long start;
+	int i;
+
+	start = ftell(file);
+
+	for (i = 0; i < num_lumps; i++)
+	{
+		DriverFRead(&lumpType, 4, 1, file);
+		DriverFRead(&lumpSize, 4, 1, file);
+		SwapLE32(&lumpType, 1);
+		SwapLE32(&lumpSize, 1);
+
+		if (lumpType == LUMP_TEXTURE_INFO)
+		{
+			ProcessTextureInfoLump(file, lumpSize);
+			break;
+		}
+
+		fseek(file, lumpSize, SEEK_CUR);
+	}
+
+	fseek(file, start, SEEK_SET);
+}
+
 // [0x4ee40c] [D]
 // The road info is read and thrown away.
 void ProcessRoadInfoLump(FILE *f, int lump_size)
@@ -1244,6 +1275,8 @@ int ReadLevelFile(void)
 	DriverFRead(&num_lumps, 4, 1, file);
 	SwapLE32(&num_lumps, 1);
 
+	ReadTextureInfoAhead(file, num_lumps);		// NOTE: [A]
+
 	for (i = 0; i < num_lumps; i++)
 	{
 		DriverFRead(&lumpType, 4, 1, file);
@@ -1254,7 +1287,9 @@ int ReadLevelFile(void)
 		switch (lumpType)
 		{
 			case LUMP_TEXTURES:
+				gl_BeginLevelTextures(1);		// NOTE: [A]
 				ProcessTextureLump(file, lumpSize);
+				gl_BeginLevelTextures(0);
 				break;
 			case LUMP_MODELS:
 				ProcessModelLump(file);
@@ -1266,7 +1301,7 @@ int ReadLevelFile(void)
 				ProcessMoveableObjectsLump(file, lumpSize);
 				break;
 			case LUMP_TEXTURE_INFO:
-				ProcessTextureInfoLump(file, lumpSize);
+				fseek(file, lumpSize, SEEK_CUR);		// NOTE: [A] read already
 				break;
 			case LUMP_ROAD_INFO:
 				ProcessRoadInfoLump(file, lumpSize);
@@ -2545,6 +2580,8 @@ void InitHorizon(void)
 }
 
 // [0x4f178a] [D] [A]
+// NOTE: [A] drawn before the city instead of after: it writes no depth, and what fades out at far_clip
+// blends over it.
 // NOTE: [A] the sky models are about 150 units from the camera, behind the city only by the depth
 // bias, so the fog by distance gives them about 2%: a dark sky over a grey city. With the OpenGL
 // device the sky is all fog colour.
