@@ -128,7 +128,7 @@ int JoyIsAnalogue;
 int JoyIsFF;
 int OldJoyIsAnalogue;
 int OldJoyIsFF;
-int JoyDeadZone;
+int JoyDeadZone = 1;								// [A] 20%, was 10%: too touchy around the centre
 
 CONTROL_JOY_SET JoySet;
 char input_device_names[MAX_INPUT_DEVICES][32];
@@ -1185,8 +1185,8 @@ static int OpenController(int index)
 
 	joystick = SDL_GameControllerGetJoystick(device);
 
-	// 10% dead zone
-	dead_zones[num_input_devices] = 1000;
+	// 20% dead zone
+	dead_zones[num_input_devices] = 2000;
 
 	if (SDL_JoystickIsHaptic(joystick) > 0)
 	{

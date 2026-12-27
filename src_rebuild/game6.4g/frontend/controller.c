@@ -6,6 +6,7 @@
  */
 
 #include <stdio.h>
+#include <string.h>
 
 #include "dr_types.h"
 #include "dr_globals.h"
@@ -17,6 +18,7 @@
 #include "frontend/controller.h"
 #include "frontend/joymap.h"
 #include "frontend/keymap.h"
+#include "frontend/gvars.h"
 
 void SetupController(void);
 void SetOptionsController(void);
@@ -147,6 +149,16 @@ int SelectController(void)
 	return 0;
 }
 
+// [A]
+// A string the LANG file may not have, then in English or in French
+static char *LanguageString(int i, char *english, char *french)
+{
+	if (strcmp(gLanguageStrings[i], "Lang.? missing!") != 0)
+		return gLanguageStrings[i];
+
+	return gUserLanguage == 1 ? french : english;	// GameLanguageNames[1] is FRE
+}
+
 // [0x4072dc] [D]
 void SetupController(void)
 {
@@ -161,8 +173,9 @@ void SetupController(void)
 	textitems[4].text = gLanguageStrings[62];
 	textitems[5].text = gLanguageStrings[308];
 	textitems[10].text = gLanguageStrings[63];
-	textitems[6].text = gLanguageStrings[309];
-	textitems[8].text = gLanguageStrings[310];
+	// NOTE: [A] the LANG files of this release stop at string 308
+	textitems[6].text = LanguageString(309, "Analog steering", "Direction analogique");
+	textitems[8].text = LanguageString(310, "Dead zone", "Zone morte");
 
 	SetOptionsController();
 }
