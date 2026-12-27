@@ -27,6 +27,11 @@ for n in $builds; do
       *) cp -r "$f" "$run/";;
     esac
   done
+  # the other languages (port/tools/language_pack.py), their videos with HOST_FMV too
+  [ -z "${HOST_LANGUAGE:-}" ] || for f in "$B/../../../game/packs"/*/*; do
+    l="$(basename "$(dirname "$f")")"; mkdir -p "$run/$l"
+    [ "${f##*/}" = FMVDATA ] && [ -z "${HOST_FMV:-}" ] || ln -s "$(realpath "$f")" "$run/$l/"
+  done
   chmod -R u+w "$run"
   [ -n "${HOST_SETUP:-}" ] && (cd "$run" && eval "$HOST_SETUP")	# as in tests/trace.sh
   (

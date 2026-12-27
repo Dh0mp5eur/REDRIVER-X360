@@ -2,13 +2,14 @@
  * src/path.c); what remains is Windows' text mode. Linked in with -Wl,--wrap=fopen. */
 #include <stdio.h>
 #include <string.h>
+#include "language.h"
 #include "text.h"
 
 FILE *__real_fopen(const char *name, const char *mode);
 
 FILE *__wrap_fopen(const char *name, const char *mode)
 {
-	FILE *f = __real_fopen(name, mode);
+	FILE *f = open_in_language(__real_fopen, name, mode);
 
 	if (!f)
 		return NULL;

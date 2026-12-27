@@ -23,6 +23,11 @@ for n in le be; do
   done
   rm -rf "$run"/[Ss][Aa][Vv][Ee][Ss]; mkdir "$run/SAVES"
   [ -n "${HOST_SETUP:-}" ] && (cd "$run" && eval "$HOST_SETUP")
+  # the other languages (port/tools/language_pack.py), their videos with HOST_FMV too
+  [ -z "${HOST_LANGUAGE:-}" ] || for f in "$T/../../../game/packs"/*/*; do
+    l="$(basename "$(dirname "$f")")"; mkdir -p "$run/$l"
+    [ "${f##*/}" = FMVDATA ] && [ -z "${HOST_FMV:-}" ] || ln -s "$(realpath "$f")" "$run/$l/"
+  done
   chmod -R u+w "$run"; touch "$run/.start"; sleep 0.02
   HOST_WAV="${HOST_WAV_PREFIX:+$HOST_WAV_PREFIX.$n.wav}" HOST_RUN="$run" HOST_TRACE="$OUT/$name.$n" HOST_LOG="$OUT/$name.$n.log" "$T/../host/run.sh" $n "$@" >"$OUT/$name.$n.run" 2>&1 &
 done; wait

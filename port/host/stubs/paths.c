@@ -7,6 +7,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "language.h"
 #include "text.h"
 
 FILE *__real_fopen(const char *name, const char *mode);
@@ -57,10 +58,16 @@ static const char *resolve(const char *name, char *out, size_t size)
 	return out;
 }
 
-FILE *__wrap_fopen(const char *name, const char *mode)
+static FILE *open_resolved(const char *name, const char *mode)
 {
 	char path[1024];
-	FILE *f = __real_fopen(resolve(name, path, sizeof(path)), mode);
+
+	return __real_fopen(resolve(name, path, sizeof(path)), mode);
+}
+
+FILE *__wrap_fopen(const char *name, const char *mode)
+{
+	FILE *f = open_in_language(open_resolved, name, mode);
 
 	if (!f && *mode == 'r' && getenv("HOST_VERBOSE"))
 		printf("host: missing %s\n", name);

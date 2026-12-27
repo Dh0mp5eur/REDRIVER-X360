@@ -11,7 +11,8 @@ The base is REDRIVER's `game-fixes` branch: the PC game on SDL2, OpenGL and Open
 | `port/xbox360` | Console: build, SDL on xSDK (time, controllers, threads), log, crash report, sound output; `deploy.py` (FTP), `artwork.py` (Omni360 and Aurora) |
 | `port/render` | `glide_vk.c`, the game's Glide device on Vulkan, in place of `D3DGlide/glide_gl.c`; `gpu_vk.c`, Vulkan itself; shaders |
 | `port/audio` | `al_mix.c`, the OpenAL the game uses, mixed in software at 48 kHz; `reverb.c`, its reverb |
-| `port/common` | `text.c`, text files with Windows line ends, without which every mission plays in Miami; `wav.c` |
+| `port/common` | `text.c`, text files with Windows line ends, without which every mission plays in Miami; `wav.c`; `language.c`, a second language's files |
+| `port/tools` | `language_pack.py`, which makes them |
 | `port/compat` | Small headers for what is Microsoft's |
 | `port/host` | The game on PC without a window, x86 (little-endian) and PowerPC (big-endian, under qemu) |
 | `port/tests` | Tests, nearly all comparing those two |
@@ -26,7 +27,7 @@ Done on Debian 13, under WSL. The compilers, xSDK and vulkan4xenon are those of 
 | Command | Use |
 | --- | --- |
 | `port/xbox360/build.sh` | `build-xbox360/default.xex`; log in `build.log` there |
-| `port/xbox360/deploy.py [new] [xex \| log]` | Send the game, the program alone, or print `default.log` |
+| `port/xbox360/deploy.py [new] [xex \| packs \| log]` | Send the game, the program alone, the program and the other languages, or print `default.log` |
 | `port/xbox360/where.sh default.log` | Functions and lines of a crash, with the build that crashed |
 | `port/host/build.sh [le \| be \| both]` | The PC versions |
 | `port/render/libs.sh`, then `port/render/build.sh [vk] [be] [gl]` | The PC versions that draw; `gl` is the original renderer, for reference |
@@ -57,6 +58,8 @@ Change, compare the two PC versions, look at pictures, and only then try on the 
 **Data.** The files are little-endian. `game6.4g/dr_endian.h` converts at loading: `ReadLE` and `WriteLE` take the structure's description (`"2i 4b"`), and stop the program when its size is wrong. The map, the PVS, the packed regions and the keys of replays stay little-endian in memory and are read with `GetLE16` / `GetLE32`. 16-bit textures are native words, palettes and 8-bit textures bytes. Options, records, saves and replays are little-endian on the drive.
 
 **Alignment.** The console refuses a float at an address that isn't a multiple of 4: see `PACKED_FLOAT` in `compiler.c`. x86 and qemu say nothing; use the `HOST_ALIGN` build after any change in how data is read.
+
+**Languages.** The original reads the first `LANG.<name>` it finds, English first, and that number picks the texts, key names, the interview's paper and the word "TERMINE" of the races. Voices, motel messages and movies are whatever files are there: the `.DSS` lists name the voices. A second language is a folder, `FRE`, `GER`, `SPA` or `ITA`, with only the files that differ and their list, `FILES.TXT`; `open_in_language` takes them when `gPlayerLanguage`, the console's, is that one. Without the folder nothing changes. Only French was tried, with `HOST_LANGUAGE=1` in the tests. Its disc lists `CUT_02B(I)_FRENCH.wav` but holds `CUT_2b(i)_FRENCH.wav` (and `(II)`): `language_pack.py` renames them, else both voices are missing.
 
 **Rendering.** 1280×720; the menus are 640×480 pictures, enlarged. The sun's visible pixels are marked in the picture's alpha and read a few frames later, without waiting. `LoadPage` keeps 48 texture pages: the full screen map loads them one after another in the same texture, and each used to wait for the graphics chip.
 
@@ -89,6 +92,6 @@ Changed for the console: a record is saved as soon as its name is typed (`AddSco
 ## 7. Left to do
 
 - On the console: New York and a save in the motel. Then the whole story, 4:3, RGH and JTAG.
-- French version: same levels, other texts, voices and some movies. Not started.
+- On the console: French.
 - An installer that makes the files from the disc, as the Driver 2 port has. Not started.
 - 5.1 sound. Not started.

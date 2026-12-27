@@ -18,6 +18,8 @@
 #include <SDL.h>
 #include "gpu.h"
 
+extern int gPlayerLanguage;		/* pres.c */
+
 /* The game's, whose headers don't go with the kernel's */
 extern int GameLevel, GameMode, FrameCount, gDebugLog, gDetailLevel;
 void UsePadOnly(void);
@@ -445,6 +447,20 @@ static void stop(void)
 	stop_sound();
 }
 
+/* The console's language, as GameLanguageNames; -1 for one the game was never sold in. */
+static int game_language(void)
+{
+	switch (xsdk_system_language())
+	{
+	case XSDK_LANGUAGE_ENGLISH: return 0;
+	case XSDK_LANGUAGE_FRENCH: return 1;
+	case XSDK_LANGUAGE_GERMAN: return 2;
+	case XSDK_LANGUAGE_SPANISH: return 3;
+	case XSDK_LANGUAGE_ITALIAN: return 4;
+	default: return -1;
+	}
+}
+
 /* The first thing main does */
 void SDL_SetMainReady(void)
 {
@@ -454,6 +470,7 @@ void SDL_SetMainReady(void)
 	s_started = nanoseconds();
 	setvbuf(stdout, line, _IOLBF, sizeof(line));
 	xsdk_log_write("redriver-360, built " __DATE__ " " __TIME__ ", console language %u", (unsigned)xsdk_system_language());
+	gPlayerLanguage = game_language();
 	install_fault_handler();
 	mkdir("SAVES", 0777);			/* the game writes scores and replays there without making it */
 	gDebugLog = 0;					/* what doesn't go through __wrap_LogQuick */

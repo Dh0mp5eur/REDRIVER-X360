@@ -17,7 +17,7 @@ Portage natif sur Xbox 360 de **Driver** (PC, 1999), basé sur [REDRIVER](https:
 | Records avec saisie du nom, écho des tunnels | Essayés sur la console |
 | Sauvegarde au motel | **Essayée sur PC seulement** |
 | Mode histoire | Le début sur la console ; les premières secondes de 28 missions sur PC. Pas joué jusqu'au bout |
-| Version du jeu | PC anglaise. Les autres n'ont pas été essayées |
+| Version du jeu | PC anglaise. Française ajoutée à côté : **essayée sur PC seulement**. Les autres n'ont pas été essayées |
 | Consoles | Une seule, lancée par ABadAvatar, en 16:9. RGH, JTAG et 4:3 **pas essayés** |
 
 ## Installation
@@ -29,12 +29,22 @@ Il n'y a pas d'installateur : les fichiers du jeu se préparent à la main.
 3. Pour la musique, ajoutez les pistes audio du disque sous les noms `Music/Track02.wav` à `Track10.wav` (44,1 kHz, 16 bits, stéréo). Sans elles, il n'y a que les bruitages.
 4. Copiez le tout dans un même dossier du disque dur de la console, avec `default.xex`, puis lancez `default.xex`.
 
-`deploy.py` fait la copie par FTP et n'envoie que ce qui manque. `new` crée le dossier, `xex` n'envoie que le programme :
+`deploy.py` fait la copie par FTP et n'envoie que ce qui manque. `new` crée le dossier, `xex` n'envoie que le programme, `packs` le programme et les autres langues :
 
 ```bash
 DRIVER_DATA=/chemin/vers/Data_Files XBOX_HOST=<adresse> XBOX_USER=<nom> XBOX_PASS=<mot de passe> \
   XBOX_DIR=<dossier sur la console> port/xbox360/deploy.py new
 ```
+
+### Ajouter le français au jeu anglais
+
+Le jeu prend la langue de ses fichiers. Avec les fichiers des deux versions, la console peut choisir :
+
+```bash
+python3 -I port/tools/language_pack.py <Data_Files anglais> <Data_Files français> ../game/packs
+```
+
+Le dossier `FRE` obtenu (textes, voix, messages du motel, vidéos ; environ 260 Mo) se copie à côté de `default.xex`. Le jeu l'utilise quand la console est en français ; sinon il reste en anglais. Sauvegardes et records sont communs.
 
 ## Commandes
 

@@ -9,6 +9,7 @@
 
 // globals
 extern int gFontTSet;
+extern int gPlayerLanguage;
 extern char *gMissionStrings[350];
 extern char *gLanguageStrings[];
 

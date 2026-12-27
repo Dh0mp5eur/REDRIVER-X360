@@ -29,24 +29,29 @@ char *GameLanguageNames[] = {
 };
 
 // [A]
-// Picks the language of the game from the LANG file next to it: the first name of
-// GameLanguageNames that has a LANG.<name>, USA when there is none (the language of this release).
+// The language the player's system asks for (a GameLanguageNames index), -1 for the installed one.
+int gPlayerLanguage = -1;
+
+// [A]
+// Picks the language of the game from the LANG file next to it: gPlayerLanguage when it has one, else
+// the first name of GameLanguageNames that has a LANG.<name>, USA when there is none (the language of
+// this release).
 int DetectGameLanguage(void)
 {
 	char filename[256];
 	FILE *f;
 	int i;
 
-	for (i = 0; i < 6; i++)
+	for (i = gPlayerLanguage < 0 ? 0 : -1; i < 6; i++)
 	{
-		sprintf(filename, "LANG.%s", GameLanguageNames[i]);
+		sprintf(filename, "LANG.%s", GameLanguageNames[i < 0 ? gPlayerLanguage : i]);
 
 		f = fopen(filename, "rb");
 
 		if (f)
 		{
 			fclose(f);
-			return i;
+			return i < 0 ? gPlayerLanguage : i;
 		}
 	}
 

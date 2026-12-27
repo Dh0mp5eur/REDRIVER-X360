@@ -1,5 +1,6 @@
 /* SDL replaced: a window that is always there and focused, no devices, no threads. */
 #include <pthread.h>
+#include <stdlib.h>
 #include <string.h>
 #include <SDL.h>
 #include "host.h"
@@ -8,8 +9,13 @@ static int s_dummy;
 #define DUMMY ((void *)&s_dummy)
 
 void UsePadOnly(void);	/* input.c */
+extern int gPlayerLanguage;	/* pres.c */
 void SDL_SetMainReady(void)
 {
+	const char *language = getenv("HOST_LANGUAGE");
+
+	if (language)
+		gPlayerLanguage = atoi(language);
 	if (host_pad())
 		UsePadOnly();
 }

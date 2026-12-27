@@ -17,7 +17,7 @@ A native Xbox 360 port of **Driver** (PC, 1999), based on [REDRIVER](https://git
 | Records with a name typed, echo in tunnels | Tested on the console |
 | Saves in the motel | **Tested on PC only** |
 | Story | Its beginning on the console; the first seconds of 28 missions on PC. Not played to the end |
-| Game version | English PC version. Others not tried |
+| Game version | English PC version. French added beside it: **tested on PC only**. Others not tried |
 | Consoles | One, started with ABadAvatar, in 16:9. RGH, JTAG and 4:3 **not tested** |
 
 ## Install
@@ -29,12 +29,22 @@ There is no installer: the game's files are prepared by hand.
 3. For the music, add the disc's audio tracks as `Music/Track02.wav` to `Track10.wav` (44.1 kHz, 16 bits, stereo). Without them the game is silent but for its effects.
 4. Copy all of it to one folder of the console's hard drive, with `default.xex` in it, and start `default.xex`.
 
-`deploy.py` does the copy over FTP, and only sends what is missing. `new` creates the folder, `xex` sends the program alone:
+`deploy.py` does the copy over FTP, and only sends what is missing. `new` creates the folder, `xex` sends the program alone, `packs` the program and the other languages:
 
 ```bash
 DRIVER_DATA=/path/to/Data_Files XBOX_HOST=<address> XBOX_USER=<name> XBOX_PASS=<password> \
   XBOX_DIR=<folder on the console> port/xbox360/deploy.py new
 ```
+
+### Add French to the English game
+
+The game takes the language of its files. With the files of both versions, the console can choose:
+
+```bash
+python3 -I port/tools/language_pack.py <English Data_Files> <French Data_Files> ../game/packs
+```
+
+Copy the `FRE` folder it makes (texts, voices, motel messages, movies; about 260 MB) beside `default.xex`. The game uses it when the console is in French, and stays in English otherwise. Saves and records are shared.
 
 ## Controls
 

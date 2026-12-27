@@ -13,6 +13,8 @@
  * HOST_WAV=file          the sound the game makes (audio.c)
  * HOST_RUMBLE=file       the motors the game asks for, by swap: the big one, the small one (0 to 65535)
  * HOST_ROOFS=n           at that swap, list the garages and tunnels of the city and exit
+ * HOST_LANGUAGE=1        the console's language: 0 English, 1 French, 2 German, 3 Spanish, 4 Italian, as
+ *                        GameLanguageNames; the test scripts then link ../game/packs beside the data
  * HOST_VERBOSE=1         one line every 100 swaps, and the files not found
  * HOST_TRACE=file        frame traces (trace.c); HOST_DUMP=n lists all that swap n draws and plays
  */

@@ -2,11 +2,13 @@
 """Copy the game to the console over FTP, then check sizes. After the Driver 2 port.
 
 Usage: XBOX_HOST=<ip> XBOX_USER=<user> XBOX_PASS=<password> XBOX_DIR=<folder on the console>
-       port/xbox360/deploy.py [new] [xex | log]
+       port/xbox360/deploy.py [new] [xex | packs | log]
 
-nothing default.xex and the PC game's Data_Files: DRIVER_DATA, ../game/pc/Data_Files by default.
-        They are only read here.
+nothing default.xex, the PC game's Data_Files: DRIVER_DATA, ../game/pc/Data_Files by default,
+        and the other languages: DRIVER_PACKS, ../game/packs by default, if there are any
+        (port/tools/language_pack.py). They are only read here.
 xex     default.xex alone.
+packs   default.xex and the other languages.
 log     print default.log.
 new     create XBOX_DIR if the console lacks it.
 
@@ -103,13 +105,19 @@ def main():
             fail(f"no {console.base} on the console: check XBOX_DIR")
         console.ftp.retrbinary("RETR default.log", sys.stdout.buffer.write)
         return 0
-    if args not in ([], ["xex"]):
+    if args not in ([], ["xex"], ["packs"]):
         fail(__doc__)
     local = {}
     if not args:
         local = folder_files(Path(os.environ.get("DRIVER_DATA", REPO.parent / "game" / "pc" / "Data_Files")))
         if not any(p.lower().startswith("levels/") for p in local):
             fail("no game data to send: set DRIVER_DATA")
+    if args != ["xex"]:
+        packs = Path(os.environ.get("DRIVER_PACKS", REPO.parent / "game" / "packs"))
+        languages = folder_files(packs) if packs.is_dir() else {}
+        if args and not languages:
+            fail(f"no other language in {packs}: see port/tools/language_pack.py")
+        local.update(languages)
     if not XEX.is_file():
         fail(f"no {XEX}: run port/xbox360/build.sh first")
     local["default.xex"] = XEX
