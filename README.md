@@ -17,7 +17,7 @@ A native Xbox 360 port of **Driver** (PC, 1999), based on [REDRIVER](https://git
 | Records with a name typed, echo in tunnels | Tested on the console |
 | Saves in the motel | **Tested on PC only** |
 | Story | Its beginning on the console; the first seconds of 28 missions on PC. Not played to the end |
-| Game version | English PC version. French added beside it: **tested on PC only**. Others not tried |
+| Game version | English PC version. French added beside it: tested on the console. Others not tried |
 | Consoles | One, started with ABadAvatar, in 16:9. RGH, JTAG and 4:3 **not tested** |
 
 ## Install

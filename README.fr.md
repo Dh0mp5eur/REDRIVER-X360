@@ -17,7 +17,7 @@ Portage natif sur Xbox 360 de **Driver** (PC, 1999), basé sur [REDRIVER](https:
 | Records avec saisie du nom, écho des tunnels | Essayés sur la console |
 | Sauvegarde au motel | **Essayée sur PC seulement** |
 | Mode histoire | Le début sur la console ; les premières secondes de 28 missions sur PC. Pas joué jusqu'au bout |
-| Version du jeu | PC anglaise. Française ajoutée à côté : **essayée sur PC seulement**. Les autres n'ont pas été essayées |
+| Version du jeu | PC anglaise. Française ajoutée à côté : essayée sur la console. Les autres n'ont pas été essayées |
 | Consoles | Une seule, lancée par ABadAvatar, en 16:9. RGH, JTAG et 4:3 **pas essayés** |
 
 ## Installation

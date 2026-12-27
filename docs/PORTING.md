@@ -92,6 +92,6 @@ Changed for the console: a record is saved as soon as its name is typed (`AddSco
 ## 7. Left to do
 
 - On the console: New York and a save in the motel. Then the whole story, 4:3, RGH and JTAG.
-- On the console: French.
+- Trees flicker on the console: seen by the player, cause unknown.
 - An installer that makes the files from the disc, as the Driver 2 port has. Not started.
 - 5.1 sound. Not started.
