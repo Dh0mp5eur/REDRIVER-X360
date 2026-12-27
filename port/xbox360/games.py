@@ -5,6 +5,7 @@ Seconds spent paused are left out, and so is each game's first [render] line, wh
 import re
 import sys
 
+SEEN, BAD = 30, 25	# pictures a second: below the first told, below the second it shows
 NUMBERS = re.compile(r"\d+")
 
 
@@ -44,7 +45,7 @@ for n, g in enumerate(games, 1):
     print(f"\n{n}. {g['title']}\n   {g['options']}")
     for c in g["changes"]:
         print(f"   changed to: {c}")
-    rows = [(a, t) for a, t in zip(g["game"], g["time"]) if t[10] == 0 and a[0]]
+    rows = [(a, t) for a, t in zip(g["game"], g["time"]) if t[10] == 0 and a[0] and t[1]]	# no map drawn: loading
     if not rows:
         print("   no whole 5 seconds of play")
         continue
@@ -53,6 +54,10 @@ for n, g in enumerate(games, 1):
     print(f"   {ms / 1000:.0f} s of play, {frames * 1000 / ms:.1f} pictures/s (slowest 5 s: {min(a[0] * 1000 / a[2] for a, _ in rows):.1f}), "
           f"{ticks - frames} lost; longest {max(a[3] for a, _ in rows) / 1000:.1f} ms; "
           f"over 16/18/20 ms: {sum(t[7] for _, t in rows)}/{sum(t[8] for _, t in rows)}/{sum(t[9] for _, t in rows)}")
+    for a, t in rows:
+        rate = a[0] * 1000 / a[2]
+        if rate < SEEN:
+            print(f"   {'TOO SLOW' if rate < BAD else 'slow'}: {rate:.1f} pictures/s for 5 s, map {t[1] / 1000:.1f} ms, mirror {t[4] / 1000:.1f}, cars {t[2] / 1000:.1f}, pedestrians {t[3] / 1000:.1f}")
     idle = mean(lambda a, t: a[4])
     print(f"   processor: {idle:.1f} ms free of 20 (least in 5 s: {min(a[4] for a, _ in rows) / 1000:.1f}); "
           + ", ".join(f"{name} {mean(lambda a, t: t[i]):.1f}" for i, name in enumerate(("drawing", "map", "cars", "pedestrians", "mirror", "traffic", "physics"))))
