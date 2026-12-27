@@ -2713,13 +2713,17 @@ void LoadCosmeticsAndDentData(void)
 	}
 }
 
-// [0x4f1c1d] [D]
+// [0x4f1c1d] [D] [A]
 // <level>.D3D: the palettes each texture set is drawn with (an emulated texture per palette)
+// NOTE: [A] LA.D3D leaves palette 7 out for the cars' set, though civilian cars take any of 4 to 13
+// (ai.c): one car in ten was drawn with the neon signs' colours. It is added to such a list.
 void LoadPaletteData(char *filename)
 {
 	FILE *f;
 	D3D_TEXTURE *tex;
 	int i;
+	int j;
+	unsigned int listed;	// [A]
 
 	f = fopen(filename, "rb");
 
@@ -2737,9 +2741,20 @@ void LoadPaletteData(char *filename)
 		ReadLE(&tex->tset, 4, 1, f, "i");
 		ReadLE(&tex->num_palettes, 4, 1, f, "i");
 
-		tex->palettes = (int *)DebugMalloc(tex->num_palettes * sizeof(int), "D:\\Driver\\game6.4g\\map.c", 3269);
+		tex->palettes = (int *)DebugMalloc((tex->num_palettes + 1) * sizeof(int), "D:\\Driver\\game6.4g\\map.c", 3269);
 
 		ReadLE(tex->palettes, 4, tex->num_palettes, f, "i");
+
+		listed = 0;
+
+		for (j = 0; j < tex->num_palettes; j++)
+		{
+			if (tex->palettes[j] >= 4 && tex->palettes[j] <= 13)
+				listed |= 1 << tex->palettes[j];
+		}
+
+		if (listed == (0x3ff0 & ~(1 << 7)))
+			tex->palettes[tex->num_palettes++] = 7;
 
 		tex++;
 	}
