@@ -10,6 +10,11 @@
  * HOST_SHOT="90 500"     save what is in the linear frame buffer at these swaps, shot<n>.ppm
  * HOST_SHOT_NAME=path     save them as path_<frame>.ppm; HOST_DRAW_ALL, HOST_SIZE: port/render/shot.sh
  * HOST_DETAIL=0..3       the game's graphics level, its default is 1: no lamps, fog, mirror or sun flare
+ * HOST_DENSITY="32 16"   cars and pedestrians, instead of the level's
+ * HOST_OPTIONS="mirror=0 view=30000"   options on top of the level's (set_options in host.c)
+ * HOST_WATCH=1           the options when they change, and every 250 swaps what there is to draw
+ * HOST_ROUTE="x,z x,z"   drives through these points of the map, HOST_PAD="" being set too (route.c)
+ * HOST_ROADS=n           at that swap, list the roads of the city, for HOST_ROUTE, and exit
  * HOST_WAV=file          the sound the game makes (audio.c)
  * HOST_RUMBLE=file       the motors the game asks for, by swap: the big one, the small one (0 to 65535)
  * HOST_ROOFS=n           at that swap, list the garages and tunnels of the city and exit
@@ -47,6 +52,8 @@ const struct host_pad *host_pad(void);	/* NULL: none */
 int host_shot_wanted(unsigned frame);
 void host_shot(unsigned frame, const unsigned char *rgb, int width, int height);
 int host_skips_drawing(void);
+void host_roads(void);
+int host_route(int *steer, int *rt, int *lt);
 void host_size(int *width, int *height);
 
 #endif

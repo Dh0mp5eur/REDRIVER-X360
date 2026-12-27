@@ -71,5 +71,5 @@ target_compile_options(redriver-host PRIVATE ${GAME_OPTIONS} -g ${HOST_OPT} -fno
   -funwind-tables -fasynchronous-unwind-tables)
 # The game's file names are Windows ones: stubs/paths.c finds the files.
 target_link_options(redriver-host PRIVATE ${HOST_STATIC} -no-pie
-  -Wl,--wrap=fopen,--wrap=fopen64,--wrap=remove,--wrap=rename,--wrap=mkdir,--wrap=signal)
+  -Wl,--wrap=fopen,--wrap=fopen64,--wrap=remove,--wrap=rename,--wrap=mkdir,--wrap=signal,--wrap=ResetViewport,--wrap=DrawCarShine)
 target_link_libraries(redriver-host PRIVATE m pthread)

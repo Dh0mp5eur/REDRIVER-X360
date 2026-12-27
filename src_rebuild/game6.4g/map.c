@@ -2140,7 +2140,7 @@ void GetVisSetAtPosition(VECTOR4 *pos, char *vis, int *p_ccx, int *p_ccz)
 		ccx % region_size + region_size * (ccz % region_size), vis);
 }
 
-// [0x4f0a14] [D]
+// [0x4f0a14] [D] [A]
 // Sorts the objects of the visible cells: normal ones are drawn at once, the others are collected
 // and drawn after (neon, alpha, shadows) or later in the frame (water, transparent).
 void DrawMap(int update_cells)
@@ -2320,7 +2320,8 @@ void DrawMap(int update_cells)
 							if (cop->computed == current_object_computed_value || cop->ghost)
 								continue;
 
-							// NOTE: the lists are not bounds checked here, unlike the top-down view
+							// NOTE: [A] the lists are bounds checked, as in the top-down view (New York: 802 pieces of
+							// water at once)
 							if (ModelActive[cop->type])
 							{
 								switch (draw_type[cop->type])
@@ -2329,23 +2330,28 @@ void DrawMap(int update_cells)
 										DrawCellObjectCheckIfRoad(cop);
 										break;
 									case DRAW_WATER:
-										water_objects[water_count++] = cop;
+										if (water_count < MAX_DRAWN_OBJECTS)
+											water_objects[water_count++] = cop;
 										break;
 									case DRAW_SHADOW:
-										shadow_objects[shadow_count++] = cop;
+										if (shadow_count < MAX_DRAWN_OBJECTS)
+											shadow_objects[shadow_count++] = cop;
 										break;
 									case DRAW_ALPHA:
-										alpha_objects[alpha_count++] = cop;
+										if (alpha_count < MAX_DRAWN_OBJECTS)
+											alpha_objects[alpha_count++] = cop;
 										break;
 									case DRAW_SUBMERGED:
 										if (DrawSubmergedObjects)
 											DrawCellObjectCheckIfRoad(cop);
 										break;
 									case DRAW_TRANS:
-										trans_objects[trans_count++] = cop;
+										if (trans_count < MAX_DRAWN_OBJECTS)
+											trans_objects[trans_count++] = cop;
 										break;
 									case DRAW_NEON:
-										neon_objects[neon_count++] = cop;
+										if (neon_count < MAX_NEON_OBJECTS)
+											neon_objects[neon_count++] = cop;
 										break;
 								}
 							}

@@ -17,11 +17,13 @@
 
 #include <SDL.h>
 #include "gpu.h"
+#include "watch.h"
 
 extern int gPlayerLanguage;		/* pres.c */
 
 /* The game's, whose headers don't go with the kernel's */
-extern int GameLevel, GameMode, FrameCount, gDebugLog, gDetailLevel;
+extern int GameLevel, GameMode, FrameCount, gDebugLog, gDetailLevel, game_frame, GamePaused, gNight, gGameLoading, gDoMotelRoom;
+extern char ReplayMode;
 void UsePadOnly(void);
 void start_sound(void);			/* audio_xenon.c */
 void stop_sound(void);
@@ -182,33 +184,113 @@ Uint64 SDL_GetPerformanceCounter(void) { return nanoseconds(); }
 Uint64 SDL_GetPerformanceFrequency(void) { return 1000000000ull; }
 void SDL_Delay(Uint32 ms) { xsdk_thread_sleep(ms); }
 
+/* Where the time of a frame goes: these calls of the game, the mirror's view counted in the others too */
+enum { T_TRAFFIC, T_PHYSICS, T_MAP, T_CARS, T_PEDESTRIANS, T_MIRROR, TIMES };
+static Uint64 s_times[TIMES];
+#define TIMED(which, name, parameters, arguments) \
+	void __real_##name parameters; \
+	void __wrap_##name parameters \
+	{ \
+		const Uint64 from = nanoseconds(); \
+		__real_##name arguments; \
+		s_times[which] += nanoseconds() - from; \
+	}
+TIMED(T_TRAFFIC, ControlAI, (void), ())
+TIMED(T_PHYSICS, GlobalTimeStep, (void), ())
+TIMED(T_MAP, DrawMap, (int update), (update))
+TIMED(T_CARS, DrawCivilianCars, (void), ())
+TIMED(T_PEDESTRIANS, DisplayPedestrians, (void), ())
+TIMED(T_MIRROR, DrawRearViewMirror, (void), ())
+
+/* From here to the swap, the frame is drawn */
+static Uint64 s_draw_from, s_draw;
+void __real_StartOfFrame(void);
+void __wrap_StartOfFrame(void)
+{
+	s_draw_from = nanoseconds();
+	__real_StartOfFrame();
+}
+void __real_EndOfFrame(void);
+void __wrap_EndOfFrame(void)
+{
+	__real_EndOfFrame();
+	if (s_draw_from)
+		s_draw += nanoseconds() - s_draw_from;
+	s_draw_from = 0;
+}
+
+static struct { Uint64 since, last, longest, idle; unsigned frames, ticks, paused, over[3]; } s_report;
+
+/* Work: what the processor does in a frame, the wait for the next 20 ms left out. Over 20 ms, a frame is lost. */
+static void report(Uint64 now)
+{
+	char text[512];
+	const unsigned f = s_report.frames;
+
+	if (!f)
+		return;
+	xsdk_log_write("[game] level %d, mode %d, detail %d, FrameCount %d: %u frames, %u ticks in %u ms, longest frame %u us, %u us idle per frame",
+		GameLevel, GameMode, gDetailLevel, FrameCount, f, s_report.ticks, (unsigned)((now - s_report.since) / 1000000),
+		(unsigned)(s_report.longest / 1000), (unsigned)(s_report.idle / f / 1000));
+#define PER_FRAME(ns) (unsigned)((ns) / f / 1000)
+	xsdk_log_write("[time] us per frame: drawing %u, of which map %u, cars %u, pedestrians %u, mirror %u (all of its view); "
+		"traffic %u, physics %u; frames of more than 16, 18, 20 ms of work: %u, %u, %u; paused: %u",
+		PER_FRAME(s_draw), PER_FRAME(s_times[T_MAP]), PER_FRAME(s_times[T_CARS]), PER_FRAME(s_times[T_PEDESTRIANS]),
+		PER_FRAME(s_times[T_MIRROR]), PER_FRAME(s_times[T_TRAFFIC]), PER_FRAME(s_times[T_PHYSICS]),
+		s_report.over[0], s_report.over[1], s_report.over[2], s_report.paused);
+	watch_counts(text, sizeof(text));
+	xsdk_log_write("[scene] mean (most) per frame: %s", text);
+	watch_settings(text, sizeof(text));
+	xsdk_log_write("[options] %s", text);
+	memset(&s_report, 0, sizeof(s_report));
+	memset(s_times, 0, sizeof(s_times));
+	s_draw = 0;
+}
+
 /* The game waits here for its next 20 ms. It asks again and again for the time, on a hardware thread
- * nothing else needs. Every 5 seconds: 250 ticks are full speed, and fewer frames than ticks were
- * drawn if the console was late. */
+ * nothing else needs. Every 5 seconds, and when a game starts or its options change: 250 ticks are full
+ * speed, and fewer frames than ticks were drawn if the console was late. */
 int __wrap_WaitForSync(int delta)
 {
-	static Uint64 since, last, longest, idle;
-	static unsigned frames, ticks;
+	static int games;
 	const Uint64 from = nanoseconds();
 	const int passed = __real_WaitForSync(delta);
-	const Uint64 now = nanoseconds();
+	const Uint64 now = nanoseconds(), work = s_report.last ? from - s_report.last : 0;
+	char text[512];
 
-	if (last && from - last > longest)
-		longest = from - last;
-	last = now;
-	idle += now - from;
-	frames++;
-	ticks += passed;
-	if (!since)
-		since = now;
-	if (now - since < 5000000000ull)
+	if (gGameLoading && !gDoMotelRoom && game_frame == 0)	/* GameInit's, the level is loaded */
+	{
+		report(now);
+		watch_frame();
+		watch_counts(text, sizeof(text));	/* forgets them */
+		watch_settings(text, sizeof(text));
+		xsdk_log_write("[start] ======== game %d: %s, mission %d, %s%s ========", ++games, watch_city(), GameMode,
+			gNight ? "night" : "day", ReplayMode == 2 ? ", replay" : "");
+		xsdk_log_write("[start] %s", text);
+		s_report.since = now;
 		return passed;
-	xsdk_log_write("[game] level %d, mode %d, detail %d, FrameCount %d: %u frames, %u ticks in %u ms, longest frame %u us, %u us idle per frame",
-		GameLevel, GameMode, gDetailLevel, FrameCount, frames, ticks, (unsigned)((now - since) / 1000000), (unsigned)(longest / 1000),
-		(unsigned)(idle / frames / 1000));
-	since = now;
-	longest = idle = 0;
-	frames = ticks = 0;
+	}
+	if (work > s_report.longest)
+		s_report.longest = work;
+	for (int i = 0; i < 3; i++)
+		s_report.over[i] += work > (16 + 2 * i) * 1000000ull;
+	s_report.last = now;
+	s_report.idle += now - from;
+	s_report.frames++;
+	s_report.ticks += passed;
+	s_report.paused += GamePaused != 0;
+	if (!s_report.since)
+		s_report.since = now;
+	if (watch_frame())
+	{
+		watch_settings(text, sizeof(text));
+		xsdk_log_write("[change] the options are now: %s", text);
+	}
+	if (now - s_report.since >= 5000000000ull)
+	{
+		report(now);
+		s_report.since = s_report.last = now;
+	}
 	return passed;
 }
 

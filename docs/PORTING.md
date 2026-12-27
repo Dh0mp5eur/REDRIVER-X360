@@ -45,11 +45,14 @@ Change, compare the two PC versions, look at pictures, and only then try on the 
 | `port/tests/trace.sh NAME FRAMES [arguments]` | One of them |
 | `port/tests/sound.sh`, `port/tests/almix.sh` | Sound of both versions; the mixer alone |
 | `HOST_SHOT="600 700" port/render/shot.sh NAME "vk be gl" [arguments]` | Pictures, compared. `shot_all.sh` for a set |
+| `port/tests/details.sh [levels] [builds] [missions]` | The graphics levels compared in the four cities: pictures, draws, triangles, textures |
+| `port/xbox360/games.py default.log` | One row per game of the console's log: pictures a second, processor and graphics chip time |
 | `port/tests/artwork.py` | `artwork.py`, against a made-up console |
 | `HOST_CMAKE=-DHOST_ALIGN=ON HOST_BUILD=$PWD/build-host/align port/host/build.sh be` | A version that lists misaligned accesses (`align:`) |
 
 - Arguments: `/mission46` to `/mission49` are Take A Ride in Miami, San Francisco, Los Angeles and New York; add 100 for the night. Also `/interview`, `/credits`. `/motel` crashes when A is pressed: it is a debugging argument, the way through the menus works.
 - `HOST_PAD`, `HOST_ROOFS` and the other variables are at the top of `port/host/stubs/host.h`; `HOST_SETUP` is a command run in the game's folder before it starts.
+- `HOST_DETAIL` 0 to 3 is a graphics level, 1 by default; `HOST_DENSITY="32 16"` (cars, pedestrians) and `HOST_OPTIONS="mirror=0 view=30000"` go on top. `HOST_WATCH=1` prints what is really in use. `HOST_PAD="" HOST_ROUTE="x,z x,z"` drives through these points; `HOST_ROADS=200` lists the roads.
 - When traces differ, run again with `HOST_DUMP=<frame>`.
 - A very long path to the sources crashes the PC version at its start.
 
@@ -70,7 +73,8 @@ Change, compare the two PC versions, look at pictures, and only then try on the 
 ## 5. Reading default.log
 
 - `[game]`, every 5 seconds: 250 ticks are full speed. `us idle` is what is left of 20,000 a frame.
-- `[render]`: draws, triangles, textures sent, waits.
+- `[render]`: draws, triangles, textures sent, waits, and how long the graphics chip was busy.
+- `[start]`: a game begins, with its options; `[change]`: they were changed; `[options]`, `[scene]`, `[time]`: options in use, what was drawn and where the processor's time went, every 5 seconds.
 - `[sound] a minute`: must say 0 gaps.
 - `[fault]`: a crash, for `where.sh`.
 - `open: NtCreateFile(...) failed` is nearly always harmless: the game looks for many optional files, `Music\Track11` to `Track99` among them.

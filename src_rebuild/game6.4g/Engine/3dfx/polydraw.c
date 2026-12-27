@@ -1095,10 +1095,14 @@ void SetupCarShine(void)
 	car_shine_table = car_shines;
 }
 
-// [0x42d839] [D]
+// [0x42d839] [D] [A]
 // Queues a car shine triangle; DrawCarShine draws them after the cars.
+// NOTE: [A] no more than car_shines holds
 void AddCarShine(GrVertex *v1, GrVertex *v2, GrVertex *v3, int clipped)
 {
+	if (NumShinyPolys == MAX_CAR_SHINES)
+		return;
+
 	car_shine_table->v0 = *v1;
 	car_shine_table->v1 = *v2;
 	car_shine_table->v2 = *v3;

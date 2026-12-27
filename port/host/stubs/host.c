@@ -4,6 +4,7 @@
 #include <unistd.h>
 #include <SDL.h>
 #include "host.h"
+#include "watch.h"
 
 static unsigned s_ms, s_frame;
 static Uint8 s_keys[SDL_NUM_SCANCODES];
@@ -143,6 +144,14 @@ const struct host_pad *host_pad(void)
 	if (!getenv("HOST_PAD"))
 		return NULL;
 	memset(&s_pad, 0, sizeof(s_pad));
+	{
+		int steer, rt, lt;
+
+		if (host_route(&steer, &rt, &lt))
+		{
+			s_pad.axes[0] = steer; s_pad.axes[4] = lt; s_pad.axes[5] = rt;
+		}
+	}
 	scripted("HOST_PAD", pad_down);
 	return &s_pad;
 }
@@ -229,16 +238,119 @@ static void shot(const unsigned char *lfb, int width, int height, int depth)
 }
 
 void SetGraphicsLevel(int level, int keepDensity);
+extern int gDoFrontend, gGameLoading, gDoLightFlare, gTrafficDensity, max_pedestrians;
+extern float far_clip;
+
+extern int gDoDetailedShadows, gDoSmoke, gDoDebris, gDoLensFlare, gDoRearViewMirror, gDoShinyCars, gDoTyreTracks, gRealTimeLights,
+	gUltraLamps, gFogAllowed, DrawSubmergedObjects;
+extern float mirror_far_clip;
+
+/* HOST_OPTIONS="mirror=0 view=30000": on top of the level */
+static void set_options(const char *p)
+{
+	static const struct { const char *name; int *value; float *distance; } options[] = {
+		{ "view", 0, &far_clip }, { "mirrorview", 0, &mirror_far_clip }, { "mirror", &gDoRearViewMirror },
+		{ "traffic", &gTrafficDensity }, { "pedestrians", &max_pedestrians }, { "shadows", &gDoDetailedShadows },
+		{ "smoke", &gDoSmoke }, { "debris", &gDoDebris }, { "sun", &gDoLensFlare }, { "shiny", &gDoShinyCars },
+		{ "tracks", &gDoTyreTracks }, { "lamps", &gRealTimeLights }, { "ultra", &gUltraLamps }, { "fog", &gFogAllowed },
+		{ "water", &DrawSubmergedObjects } };
+	char name[32];
+	int value, used;
+
+	while (p && sscanf(p, " %31[a-z]=%d%n", name, &value, &used) == 2)
+	{
+		unsigned i = 0;
+
+		while (i < sizeof(options) / sizeof(options[0]) && strcmp(options[i].name, name))
+			i++;
+		if (i == sizeof(options) / sizeof(options[0]))
+		{
+			fprintf(stderr, "host: unknown option %s\n", name);
+			exit(2);
+		}
+		if (options[i].distance)
+			*options[i].distance = value;
+		else
+			*options[i].value = value;
+		p += used;
+	}
+}
+
+/* HOST_DETAIL, HOST_DENSITY, HOST_OPTIONS */
+static void set_detail(int keep_density)
+{
+	const char *detail = getenv("HOST_DETAIL"), *density = getenv("HOST_DENSITY");
+
+	if (detail)
+	{
+		const int flares = gDoLightFlare;	/* the time of day has set it by now */
+
+		SetGraphicsLevel(atoi(detail), keep_density);
+		if (s_frame > 3)
+			gDoLightFlare = flares;
+	}
+	if (density)
+		sscanf(density, "%d %d", &gTrafficDensity, &max_pedestrians);
+	set_options(getenv("HOST_OPTIONS"));
+}
+
+/* A game started by /mission sets options of its own just before this call (GameInit): without the
+ * level's put back, HOST_DETAIL drew every level to 27000. From the title screen, the saved options
+ * have been read again; a replay's own density stays. */
+void __real_ResetViewport(int x, int y, char clear);
+void __wrap_ResetViewport(int x, int y, char clear)
+{
+	if (s_frame > 3 && gDoFrontend)
+		set_detail(1);
+	else if (s_frame > 3 && far_clip == 27000.0f)
+		set_detail(0);
+	__real_ResetViewport(x, y, clear);
+}
+
+/* The game's lists without a check of their size (map.c, polydraw.c), after each view, the mirror's too */
+extern int water_count, shadow_count, alpha_count, trans_count, neon_count, NumShinyPolys;
+static int s_lists[6];
+void __real_DrawCarShine(void);
+void __wrap_DrawCarShine(void)
+{
+	const int now[6] = { water_count, shadow_count, alpha_count, trans_count, neon_count, NumShinyPolys };
+
+	for (int i = 0; i < 6; i++)
+		if (now[i] > s_lists[i])
+			s_lists[i] = now[i];
+	__real_DrawCarShine();
+}
+
+/* HOST_WATCH: the options when they change, and every 250 frames what there is to draw */
+static void watch(void)
+{
+	static int on = -1;
+	char text[512];
+
+	if (on < 0)
+		on = getenv("HOST_WATCH") != NULL;
+	if (!on)
+		return;
+	if (watch_frame())
+	{
+		watch_settings(text, sizeof(text));
+		printf("[options] frame %u: %s\n", s_frame, text);
+	}
+	if (s_frame % 250 == 0)
+	{
+		watch_counts(text, sizeof(text));
+		printf("[scene] frame %u: %s; at most so far: water %d shadows %d alpha %d see-through %d of 1024, neon %d of 512, "
+			"shines %d of 2048\n", s_frame, text, s_lists[0], s_lists[1], s_lists[2], s_lists[3], s_lists[4], s_lists[5]);
+	}
+}
 
 void host_frame(const void *lfb, int width, int height, int depth)
 {
-	/* before the level is loaded; the options come from OpenDevice's time */
-	const char *detail = getenv("HOST_DETAIL");
-
 	s_frame++;
 	host_advance(20);
-	if (detail && s_frame <= 3)
-		SetGraphicsLevel(atoi(detail), 0);
+	if (s_frame <= 3)	/* before the level is loaded; the options come from OpenDevice's time */
+		set_detail(0);
+	watch();
 
 	if (lfb && host_shot_wanted(s_frame))
 		shot(lfb, width, height, depth);
@@ -249,6 +361,11 @@ void host_frame(const void *lfb, int width, int height, int depth)
 	if (roofs && s_frame == (unsigned)atoi(roofs))
 	{
 		host_roofs();
+		last = 1;
+	}
+	if (getenv("HOST_ROADS") && s_frame == (unsigned)atoi(getenv("HOST_ROADS")))
+	{
+		host_roads();
 		last = 1;
 	}
 	if (last || (getenv("HOST_VERBOSE") && s_frame % 100 == 0))

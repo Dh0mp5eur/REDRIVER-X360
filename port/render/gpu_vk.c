@@ -69,6 +69,7 @@ static struct
 	Pipeline pipelines[PIPELINES]; int pipeline_count;
 	Buffer vertices, constant_buffer, uploads, texels, count_buffer, screen_buffer;
 	Slot slots[SLOTS]; unsigned slot;
+	VkQueryPool clocks; float clock_ns;	/* a slot's start and end on the GPU; none if it can't tell */
 	unsigned vertex_cursor, constant_cursor, upload_cursor, texel_cursor;
 	int recording;
 
@@ -92,7 +93,7 @@ static struct
 #endif
 } v;
 
-static struct { unsigned frames, draws, triangles, passes, uploads, textures, submits, reads, wait_us, acquire_us, submit_us, submit_most, pipeline_us; } s_stats;
+static struct { unsigned frames, draws, triangles, passes, uploads, textures, submits, reads, wait_us, acquire_us, submit_us, submit_most, pipeline_us, gpu_us, gpu_most, gpu_now; } s_stats;
 
 static unsigned microseconds(void)
 {
@@ -393,6 +394,14 @@ static void wait_slot(Slot *s, const unsigned char *pixels)
 	s_stats.wait_us += microseconds() - from;
 	VK(vkResetFences(v.device, 1, &s->fence));
 	s->pending = 0;
+	if (v.clocks)
+	{
+		uint64_t at[2] = { 0, 0 };
+
+		if (vkGetQueryPoolResults(v.device, v.clocks, (unsigned)(s - v.slots) * 2, 2, sizeof(at), at, sizeof(at[0]),
+			VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && at[1] > at[0])
+			s_stats.gpu_now += (unsigned)((double)(at[1] - at[0]) * v.clock_ns / 1000);
+	}
 	if (s->counting)
 	{
 		v.counted = 0;
@@ -415,6 +424,11 @@ static void begin_commands(void)
 	VK(vkResetCommandBuffer(s->cmd, 0));
 	begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 	VK(vkBeginCommandBuffer(s->cmd, &begin));
+	if (v.clocks)
+	{
+		vkCmdResetQueryPool(s->cmd, v.clocks, v.slot * 2, 2);
+		vkCmdWriteTimestamp(s->cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, v.clocks, v.slot * 2);
+	}
 	v.recording = 1; v.pass = NULL;
 	v.vertex_cursor = v.constant_cursor = v.upload_cursor = v.texel_cursor = 0;
 	v.bound_pipeline = 0; v.bound_set = 0; v.bound_vertices = ~0u;
@@ -445,6 +459,8 @@ static void submit(void)
 	if (!v.recording)
 		return;
 	end_pass();
+	if (v.clocks)
+		vkCmdWriteTimestamp(s->cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, v.clocks, v.slot * 2 + 1);
 	VK(vkEndCommandBuffer(s->cmd));
 	info.commandBufferCount = 1; info.pCommandBuffers = &s->cmd;
 	/* the driver writes the textures here */
@@ -717,6 +733,19 @@ static void create_layouts(void)
 
 static void upload_texture(Target *t, const unsigned short *texels);
 
+/* The time the GPU takes, which nothing else shows as long as it is ready before the CPU */
+static void create_clocks(void)
+{
+	VkPhysicalDeviceProperties device;
+	VkQueryPoolCreateInfo info = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
+
+	vkGetPhysicalDeviceProperties(v.physical, &device);
+	info.queryType = VK_QUERY_TYPE_TIMESTAMP; info.queryCount = SLOTS * 2;
+	v.clock_ns = device.limits.timestampPeriod;
+	if (v.clock_ns <= 0 || vkCreateQueryPool(v.device, &info, 0, &v.clocks) != VK_SUCCESS)
+		v.clocks = 0;
+}
+
 static void start(void)
 {
 	static const float strip[4][4] = { { 0, 0 }, { 0, 1 }, { 1, 0 }, { 1, 1 } };
@@ -736,6 +765,7 @@ static void start(void)
 		VK(vkAllocateCommandBuffers(v.device, &allocate, &v.slots[i].cmd));
 		VK(vkCreateFence(v.device, &fence, 0, &v.slots[i].fence));
 	}
+	create_clocks();
 	create_buffer(&v.vertices, SLOTS * VERTEX_BYTES + 64, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, 0);
 	create_buffer(&v.constant_buffer, SLOTS * CONSTANT_BYTES, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, 0);
 	create_buffer(&v.uploads, SLOTS * UPLOAD_BYTES, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 0);
@@ -1058,6 +1088,10 @@ static void draw_marks(Target *t, const VkRect2D *clip, const Push *push, const 
 	draw_vertices(t, pipeline_key(PASS_FRAME, SHADER_MARK, 1, s->cull, 0, s->depth_test, 0, s->depth_func), set, clip, push, vertices, count);
 }
 
+#ifdef HOST_VK
+static void watch_texture(int texture);
+#endif
+
 void gpu_draw(int frame, const GpuState *s, const GpuVertex *vertices, int count)
 {
 	Target *t = &v.frames[frame];
@@ -1084,6 +1118,9 @@ void gpu_draw(int frame, const GpuState *s, const GpuVertex *vertices, int count
 		draw_marks(t, &clip, &push, s, vertices, count);
 		return;
 	}
+#ifdef HOST_VK
+	watch_texture(s->texture);
+#endif
 	/* A texture just made and never loaded */
 	if (texture->layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
 		texture = &v.black;
@@ -1110,6 +1147,32 @@ void gpu_draw(int frame, const GpuState *s, const GpuVertex *vertices, int count
 
 int gpu_counted(void) { return v.counted; }
 
+#ifdef HOST_VK
+/* HOST_WATCH: what each frame took */
+static unsigned s_frame_of[GPU_MAX_TEXTURES], s_frame_number = 1, s_frame_textures;
+
+static void watch_texture(int texture)
+{
+	if (texture > 0 && texture < GPU_MAX_TEXTURES && s_frame_of[texture] != s_frame_number)
+	{
+		s_frame_of[texture] = s_frame_number;
+		s_frame_textures++;
+	}
+}
+
+static void watch_present(void)
+{
+	static unsigned draws, triangles, textures;
+
+	/* the statistics start again every 5 seconds */
+	if (getenv("HOST_WATCH") && s_stats.draws > draws)
+		printf("[frame] %u: %u draws, %u triangles, %u textures used, %u sent\n", s_frame_number, s_stats.draws - draws,
+			s_stats.triangles - triangles, s_frame_textures, s_stats.textures >= textures ? s_stats.textures - textures : 0);
+	draws = s_stats.draws; triangles = s_stats.triangles; textures = s_stats.textures;
+	s_frame_number++; s_frame_textures = 0;
+}
+#endif
+
 /* ----------------------------------------------------------------- display */
 
 static void log_stats(void)
@@ -1117,14 +1180,22 @@ static void log_stats(void)
 	static unsigned last;
 	const unsigned now = microseconds(), f = ++s_stats.frames;
 
+	/* of the frame before last, by now */
+	s_stats.gpu_us += s_stats.gpu_now;
+	if (s_stats.gpu_now > s_stats.gpu_most)
+		s_stats.gpu_most = s_stats.gpu_now;
+	s_stats.gpu_now = 0;
+
 	if (!last)
 		last = now;
 	if (now - last < 5000000)
 		return;
-	printf("[render] %u frames in %u ms; per frame: %u draws, %u triangles, %u passes, %u us waiting for the GPU, "
+	printf("[render] %u frames in %u ms; per frame: %u draws, %u triangles, %u passes, "
+		"the GPU busy %u us, at most %u, %u us waiting for it, "
 		"%u us for the display; %u pictures and %u textures sent, %u read backs, %u submits, %d textures, %d pipelines, "
 		"%u us submitting per frame, at most %u, %u us making pipelines\n", f, (now - last) / 1000,
-		s_stats.draws / f, s_stats.triangles / f, s_stats.passes / f, s_stats.wait_us / f, s_stats.acquire_us / f,
+		s_stats.draws / f, s_stats.triangles / f, s_stats.passes / f,
+		s_stats.gpu_us / f, s_stats.gpu_most, s_stats.wait_us / f, s_stats.acquire_us / f,
 		s_stats.uploads, s_stats.textures, s_stats.reads, s_stats.submits, v.texture_count, v.pipeline_count,
 		s_stats.submit_us / f, s_stats.submit_most, s_stats.pipeline_us);
 	memset(&s_stats, 0, sizeof(s_stats));
@@ -1203,5 +1274,8 @@ void gpu_present(int frame)
 		w == (int)from->w && h == (int)from->h ? 0 : 3);
 	v.shown = &v.swap[index];
 	present(v.shown, index);
+#ifdef HOST_VK
+	watch_present();
+#endif
 	log_stats();
 }
