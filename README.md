@@ -14,7 +14,8 @@ A native Xbox 360 port of **Driver** (PC, 1999), based on [REDRIVER](https://git
 | Miami, San Francisco, Los Angeles | Tested on the console; 50 frames per second, with short dips to about 48 |
 | New York | **Tested on PC only** |
 | Movies, music, sounds, vibration, replays | Tested on the console |
-| Records with a name typed, saves in the motel, echo in tunnels | **Tested on PC only** |
+| Records with a name typed, echo in tunnels | Tested on the console |
+| Saves in the motel | **Tested on PC only** |
 | Story | Its beginning on the console; the first seconds of 28 missions on PC. Not played to the end |
 | Game version | English PC version. Others not tried |
 | Consoles | One, started with ABadAvatar, in 16:9. RGH, JTAG and 4:3 **not tested** |
