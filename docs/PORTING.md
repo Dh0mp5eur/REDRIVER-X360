@@ -93,5 +93,5 @@ Changed for the console: a record is saved as soon as its name is typed (`AddSco
 
 - On the console: New York and a save in the motel. Then the whole story, 4:3, RGH and JTAG.
 - Trees flicker on the console: seen by the player, cause unknown.
-- An installer that makes the files from the disc, as the Driver 2 port has. Not started.
+- `tools/prepare.py` makes the files from a disc image. Not tried: Windows, a `.cue` written by a real ripping program, discs other than the English and French ones.
 - 5.1 sound. Not started.

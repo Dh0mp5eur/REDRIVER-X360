@@ -22,12 +22,16 @@ A native Xbox 360 port of **Driver** (PC, 1999), based on [REDRIVER](https://git
 
 ## Install
 
-There is no installer: the game's files are prepared by hand.
+You need Python 3 (3.8 or later, nothing else to install) and an image of your PC disc: `.iso`, raw `.bin`, or the `.cue` of a `.bin`.
 
-1. Take the files of your PC game, as the original installs them (`Data_Files`: `Levels`, `Audio`, `data`, `Scripts`, `ReplayData`, `*.DAT`, `*.map`...). On the disc they are in `DATA1.CAB`, which `unshield` opens on Linux.
-2. Add the disc's `FMVDATA` folder for the movies.
-3. For the music, add the disc's audio tracks as `Music/Track02.wav` to `Track10.wav` (44.1 kHz, 16 bits, stereo). Without them the game is silent but for its effects.
-4. Copy all of it to one folder of the console's hard drive, with `default.xex` in it, and start `default.xex`.
+1. Make the game's files, in a new folder:
+
+   ```bash
+   python3 -I port/tools/prepare.py <disc image> <new folder>
+   ```
+
+   The language is the disc's. The music comes from the audio tracks: an `.iso` does not hold them, and there are then only the sound effects. The image is only read. Tried on Linux with the English (`.iso`) and French (`.bin`) discs.
+2. Copy what is in that folder to one folder of the console's hard drive, with `default.xex` in it, and start `default.xex`.
 
 `deploy.py` does the copy over FTP, and only sends what is missing. `new` creates the folder, `xex` sends the program alone, `packs` the program and the other languages:
 

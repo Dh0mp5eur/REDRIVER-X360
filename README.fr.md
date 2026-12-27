@@ -22,12 +22,16 @@ Portage natif sur Xbox 360 de **Driver** (PC, 1999), basé sur [REDRIVER](https:
 
 ## Installation
 
-Il n'y a pas d'installateur : les fichiers du jeu se préparent à la main.
+Il faut Python 3 (3.8 ou plus, rien d'autre à installer) et une image de votre disque PC : `.iso`, `.bin` brut, ou le `.cue` d'un `.bin`.
 
-1. Prenez les fichiers de votre jeu PC, tels que l'original les installe (`Data_Files` : `Levels`, `Audio`, `data`, `Scripts`, `ReplayData`, `*.DAT`, `*.map`...). Sur le disque, ils sont dans `DATA1.CAB`, que `unshield` ouvre sous Linux.
-2. Ajoutez le dossier `FMVDATA` du disque pour les vidéos.
-3. Pour la musique, ajoutez les pistes audio du disque sous les noms `Music/Track02.wav` à `Track10.wav` (44,1 kHz, 16 bits, stéréo). Sans elles, il n'y a que les bruitages.
-4. Copiez le tout dans un même dossier du disque dur de la console, avec `default.xex`, puis lancez `default.xex`.
+1. Fabriquez les fichiers du jeu, dans un nouveau dossier :
+
+   ```bash
+   python3 -I port/tools/prepare.py <image du disque> <nouveau dossier>
+   ```
+
+   La langue est celle du disque. La musique vient des pistes audio : un `.iso` ne les contient pas, et il n'y a alors que les bruitages. L'image est seulement lue. Essayé sous Linux avec les disques anglais (`.iso`) et français (`.bin`).
+2. Copiez le contenu de ce dossier dans un même dossier du disque dur de la console, avec `default.xex`, puis lancez `default.xex`.
 
 `deploy.py` fait la copie par FTP et n'envoie que ce qui manque. `new` crée le dossier, `xex` n'envoie que le programme, `packs` le programme et les autres langues :
 
