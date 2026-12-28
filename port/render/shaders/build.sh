@@ -13,6 +13,7 @@ for f in "$B"/* "$G"; do [ "$OUT/glide_shaders.h" -nt "$f" ] || new=1; done
 [ $new = 0 ] && exit 0
 rm -f "$OUT"/shaders/* "$OUT"/glide_shaders.*
 cp "$B"/*.vert "$B/mark.frag" "$B/quad.frag" "$OUT/shaders/"
+sed "1a #define D1_BOUNDS" "$B/glide.vert" >"$OUT/shaders/glide_bounds.vert"
 inv="$(sed -nE 's/^#define LAMP_INV_SQUARE[[:space:]]+([0-9.]+).*/\1/p' "$G")"
 smooth=0; grep -q '^#define OPENDRIVER_SMOOTH_LAMPS' "$G" && smooth=1
 for i in $(seq 0 47); do

@@ -36,6 +36,7 @@ enum
 {
 	SLOTS = 2,
 	VERTEX_BYTES = 6 * 1024 * 1024,		/* a slot's */
+	BOUND_BYTES = VERTEX_BYTES / sizeof(GpuVertex) * 16,
 	CONSTANT_BYTES = 1024 * 1024,
 	TEXEL_BYTES = 4 * 1024 * 1024,		/* 32 textures */
 	TEXTURE_BYTES = GPU_TEXTURE_SIZE * GPU_TEXTURE_SIZE * 2,
@@ -72,7 +73,7 @@ typedef struct
 	unsigned drawn;						/* a texture: the recording that last drew with it */
 } Target;
 typedef struct { VkCommandBuffer cmd, early; VkFence fence; int has_early, pending, counting, count_area; } Slot;
-typedef struct { float view[4], fog[4], fade[4]; float alpha_ref, solid, unused[2]; int lamps, unused2[3]; } Push;
+typedef struct { float view[4], fog[4], fade[4]; float alpha_ref, solid, steepest, unused; int lamps, unused2[3]; } Push;
 typedef struct { unsigned key; VkPipeline pipeline; } Pipeline;
 
 static struct
@@ -84,12 +85,12 @@ static struct
 	VkDescriptorPool pools[MAX_POOLS]; int pool_used[MAX_POOLS];
 	VkDescriptorPool constant_pool; VkDescriptorSet constants;
 	VkSampler samplers[4], level_samplers[4], edge_samplers[4];	/* level_samplers: only 3 */
-	VkShaderModule vertex[2], fragment[SHADERS];
+	VkShaderModule vertex[3], fragment[SHADERS];
 	Pipeline pipelines[PIPELINES]; int pipeline_count;
-	Buffer vertices, constant_buffer, uploads, texels, count_buffer, screen_buffer;
+	Buffer vertices, bounds, constant_buffer, uploads, texels, count_buffer, screen_buffer;
 	Slot slots[SLOTS]; unsigned slot;
 	VkQueryPool clocks; float clock_ns;	/* a slot's start and end on the GPU; none if it can't tell */
-	unsigned vertex_cursor, constant_cursor, upload_cursor, texel_cursor;
+	unsigned vertex_cursor, bound_cursor, constant_cursor, upload_cursor, texel_cursor;
 	int recording, anisotropy; unsigned recordings;
 
 	Target frames[2], swap[3], back, picture; unsigned swap_count;
@@ -340,19 +341,21 @@ static VkPipeline pipeline(unsigned key)
 
 	VkPipelineShaderStageCreateInfo stages[2] = { { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO },
 		{ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO } };
-	stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = v.vertex[quad];
+	stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = v.vertex[quad ? 1 : kind == PASS_SAMPLED ? 2 : 0];
 	stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = v.fragment[shader];
 	stages[0].pName = stages[1].pName = "main";
 
-	VkVertexInputBindingDescription binding = { 0, quad ? 16 : sizeof(GpuVertex), VK_VERTEX_INPUT_RATE_VERTEX };
-	const VkVertexInputAttributeDescription attributes[4] = {
+	const VkVertexInputBindingDescription bindings[2] = { { 0, quad ? 16 : sizeof(GpuVertex), VK_VERTEX_INPUT_RATE_VERTEX }, { 1, 16, VK_VERTEX_INPUT_RATE_VERTEX } };
+	const int bounds = !quad && kind == PASS_SAMPLED;
+	const VkVertexInputAttributeDescription attributes[5] = {
 		{ 0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0 },
 		{ 1, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(GpuVertex, rgba) },
 		{ 2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(GpuVertex, u) },
-		{ 3, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(GpuVertex, lx) } };
+		{ 3, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(GpuVertex, lx) },
+		{ 4, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0 } };
 	VkPipelineVertexInputStateCreateInfo input = { VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
-	input.vertexBindingDescriptionCount = 1; input.pVertexBindingDescriptions = &binding;
-	input.vertexAttributeDescriptionCount = quad ? 1 : 4; input.pVertexAttributeDescriptions = attributes;
+	input.vertexBindingDescriptionCount = 1 + bounds; input.pVertexBindingDescriptions = bindings;
+	input.vertexAttributeDescriptionCount = quad ? 1 : 4 + bounds; input.pVertexAttributeDescriptions = attributes;
 	VkPipelineInputAssemblyStateCreateInfo assembly = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
 	assembly.topology = quad ? VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP :
 		key >> 6 & 1 ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -461,7 +464,7 @@ static void begin_commands(void)
 		vkCmdWriteTimestamp(s->cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, v.clocks, v.slot * 2);
 	}
 	v.recording = 1; v.pass = NULL; v.recordings++;
-	v.vertex_cursor = v.constant_cursor = v.upload_cursor = v.texel_cursor = 0;
+	v.vertex_cursor = v.bound_cursor = v.constant_cursor = v.upload_cursor = v.texel_cursor = 0;
 	v.bound_pipeline = 0; v.bound_set = 0; v.bound_vertices = ~0u;
 	v.push_valid = v.constants_valid = v.clip_valid = 0;
 	v.fog_new = v.lamps_new = 1;
@@ -857,6 +860,7 @@ static void start(void)
 	}
 	create_clocks();
 	create_buffer(&v.vertices, SLOTS * VERTEX_BYTES + 64, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, 0);
+	create_buffer(&v.bounds, SLOTS * BOUND_BYTES, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, 0);
 	create_buffer(&v.constant_buffer, SLOTS * CONSTANT_BYTES, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, 0);
 	create_buffer(&v.uploads, SLOTS * UPLOAD_BYTES, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 0);
 	create_buffer(&v.texels, SLOTS * TEXEL_BYTES, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 1);
@@ -867,6 +871,7 @@ static void start(void)
 
 	v.vertex[0] = create_shader(glide_vert_spirv, GLIDE_VERT_SPIRV_BYTES);
 	v.vertex[1] = create_shader(quad_vert_spirv, QUAD_VERT_SPIRV_BYTES);
+	v.vertex[2] = create_shader(glide_bounds_vert_spirv, GLIDE_BOUNDS_VERT_SPIRV_BYTES);
 	for (int i = 0; i < 48; i++)
 		v.fragment[i] = create_shader(glide_fragments[i].code, glide_fragments[i].bytes);
 	v.fragment[SHADER_MARK] = create_shader(mark_frag_spirv, MARK_FRAG_SPIRV_BYTES);
@@ -1188,10 +1193,34 @@ void gpu_set_lamps(int count, const float position[][4], const float colour[][4]
 static void make_room(unsigned vertex_bytes)
 {
 	begin_commands();
-	if (v.vertex_cursor + vertex_bytes + 64 <= VERTEX_BYTES && v.constant_cursor + sizeof(v.fog) + sizeof(v.lamps) + 512 <= CONSTANT_BYTES)
+	if (v.vertex_cursor + vertex_bytes + 64 <= VERTEX_BYTES && v.bound_cursor + vertex_bytes / sizeof(GpuVertex) * 16 + 64 <= BOUND_BYTES && v.constant_cursor + sizeof(v.fog) + sizeof(v.lamps) + 512 <= CONSTANT_BYTES)
 		return;
 	submit();
 	begin_commands();
+}
+
+/* Each triangle's texture coordinates stay between its corners' (glide.frag). */
+static void bind_bounds(const GpuVertex *vertices, int count)
+{
+	const VkDeviceSize at = room(&v.bound_cursor, count * 16, 64, BOUND_BYTES);
+	float *to = (float *)(v.bounds.map + at);
+
+	for (int i = 0; i + 3 <= count; i += 3, vertices += 3, to += 12)
+	{
+		const float u0 = vertices[0].u, u1 = vertices[1].u, u2 = vertices[2].u;
+		const float v0 = vertices[0].v, v1 = vertices[1].v, v2 = vertices[2].v;
+		const float ul = u0 < u1 ? u0 : u1, uh = u0 < u1 ? u1 : u0, vl = v0 < v1 ? v0 : v1, vh = v0 < v1 ? v1 : v0;
+		const float left = ul < u2 ? ul : u2, right = uh > u2 ? uh : u2, top = vl < v2 ? vl : v2, bottom = vh > v2 ? vh : v2;
+
+		to[0] = to[4] = to[8] = left; to[1] = to[5] = to[9] = top;
+		to[2] = to[6] = to[10] = right; to[3] = to[7] = to[11] = bottom;
+	}
+	/* a line: any */
+	for (int i = count - count % 3; i < count; i++, to += 4)
+	{
+		to[0] = to[1] = -1024; to[2] = to[3] = 1024;
+	}
+	vkCmdBindVertexBuffers(cmd(), 1, 1, &v.bounds.buffer, &at);
 }
 
 static void draw_vertices(Target *t, unsigned key, VkDescriptorSet set, const VkRect2D *clip, const Push *push, const GpuVertex *vertices, int count)
@@ -1210,6 +1239,8 @@ static void draw_vertices(Target *t, unsigned key, VkDescriptorSet set, const Vk
 		vkCmdSetScissor(cmd(), 0, 1, clip);
 	v.clip = *clip; v.clip_valid = 1;
 	bind(pipeline(key), set, base);
+	if (t->kind == PASS_SAMPLED)
+		bind_bounds(vertices, count);
 	set_push(push);
 	vkCmdDraw(cmd(), count, 1, 0, 0);
 	s_stats.draws++; s_stats.triangles += count / 3;
@@ -1329,6 +1360,7 @@ void gpu_draw(int frame, const GpuState *s, const GpuVertex *vertices, int count
 		push.solid = 1; blend = GPU_BLEND_ALPHA;
 	}
 	push.alpha_ref = s->alpha_ref < GPU_ALPHA_REF_OFF ? s->alpha_ref : 0;
+	push.steepest = t->kind == PASS_SAMPLED ? 0.96f : 1024;
 	push.lamps = lamps ? v.lamp_count : 0;
 
 	make_room((count + 12) * sizeof(GpuVertex) + 192);

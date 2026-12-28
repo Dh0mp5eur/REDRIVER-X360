@@ -18,15 +18,17 @@ layout(push_constant) uniform Push {
     vec4 fade;                        // the scale of w, start, 1 / range, 1 if the colour is what is blended
     float alphaRef;
     float solid;                      // 1: nothing else is blended, the alpha is the fade
+    float steepest;                   // the most the alpha changes from a pixel to the next
     layout(offset=64) int lampCount;
 } p;
 layout(location=0) in vec4 rgba;
 layout(location=1) in vec4 uvw;
 // Every variant reads them all, or the registers of the draw before are written over (ctr360).
 layout(location=2) in vec4 point;
+layout(location=3) in vec4 bounds;
 layout(location=0) out vec4 result;
 void main() {
-    float unused = min(point.w, 0.0) + min(uvw.w, 0.0);
+    float unused = min(point.w, 0.0) + min(uvw.w, 0.0) + min(bounds.z + 4096.0, 0.0);
     vec4 diffuse = vec4(rgba.rgb, rgba.a + unused);
 #if D1_LAMPS
     // u: d^2 / r^2 up to 1; the falloff of OPENDRIVER_SMOOTH_LAMPS, or a straight one (dr_globals.h)
@@ -47,7 +49,9 @@ void main() {
 #if D1_MODE == 0
     vec4 c = diffuse;
 #else
-    vec4 texel = texture(image, uvw.xy);
+    // With several samples a pixel's middle may be outside of the triangle that covers a part of it, and
+    // there is another texture of the page.
+    vec4 texel = texture(image, clamp(uvw.xy, bounds.xy, bounds.zw));
 #if D1_MODE == 1
     vec4 c = vec4(texel.rgb * diffuse.rgb, texel.a);
 #else
@@ -59,7 +63,9 @@ void main() {
     // The edge of what is cut out goes over a pixel instead of along whole ones, when nothing else is
     // blended. The game's alpha is 1 where nothing is.
     float edge = c.a - p.alphaRef / 255.0;
-    float cover = clamp(0.5 - edge / max(fwidth(c.a), 0.004), 0.0, 1.0);
+    // steepest: with several samples the console may give any slope where two triangles meet, and drew
+    // empty pixels there, lines across the trees (seen in the Driver 2 port too).
+    float cover = clamp(0.5 - edge / clamp(fwidth(c.a), 0.004, p.steepest), 0.0, 1.0);
     drop = max(drop, p.solid > 0.0 ? 0.2 - cover : edge);
 #endif
 #if D1_FADE
