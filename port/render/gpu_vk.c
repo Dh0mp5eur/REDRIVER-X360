@@ -10,7 +10,14 @@
  *   use for the sun. The pixels to count are marked in the frame's alpha instead, which nothing else
  *   writes, and the marks are read back later without waiting.
  * - Uploads: textures from cached memory, as the console's CPU copies them; frames and pictures from
- *   the GPU's, 4 KB aligned, which its GPU draws. */
+ *   the GPU's, 4 KB aligned, which its GPU draws. A texture not drawn yet in the slot goes in a command
+ *   buffer of its own, before the drawing: in the middle it would cut the frame's pass in two.
+ * - In the game 4 samples a pixel, averaged at the end of the pass into the frame, which is all the
+ *   rest sees. There is one image of samples for both frames: one that is not cleared first, or that was
+ *   written into, is drawn back into it (fill_samples). On the console the pass is then drawn in 3
+ *   bands, and one begun again finds one colour and one depth a pixel. Off with a file NOMSAA.TXT in
+ *   the game's folder. */
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,8 +53,12 @@ enum
 };
 #define FRAME_FORMAT VK_FORMAT_B8G8R8A8_UNORM	/* 0x00RRGGBB from its lowest byte, and the display's */
 #define DEPTH_FORMAT VK_FORMAT_D24_UNORM_S8_UINT
+#define SAMPLES VK_SAMPLE_COUNT_4_BIT
 
-enum { PASS_FRAME, PASS_COLOUR, PASS_KINDS };	/* with the depth buffer or not */
+/* With the depth buffer; without; with it and several samples, averaged; the samples alone */
+enum { PASS_FRAME, PASS_COLOUR, PASS_SAMPLED, PASS_SAMPLES, PASS_KINDS };
+#define HAS_DEPTH(kind) ((kind) == PASS_FRAME || (kind) == PASS_SAMPLED)
+#define HAS_SAMPLES(kind) ((kind) >= PASS_SAMPLED)
 enum { SHADER_MARK = 48, SHADER_COPY, SHADERS };
 enum { LOAD, CLEAR };
 
@@ -58,8 +69,9 @@ typedef struct
 	VkDescriptorSet set[4];				/* by filter, made when first used */
 	int pool[4];
 	unsigned w, h; int kind, levels, wide;
+	unsigned drawn;						/* a texture: the recording that last drew with it */
 } Target;
-typedef struct { VkCommandBuffer cmd; VkFence fence; int pending, counting, count_area; } Slot;
+typedef struct { VkCommandBuffer cmd, early; VkFence fence; int has_early, pending, counting, count_area; } Slot;
 typedef struct { float view[4], fog[4], fade[4]; float alpha_ref, solid, unused[2]; int lamps, unused2[3]; } Push;
 typedef struct { unsigned key; VkPipeline pipeline; } Pipeline;
 
@@ -78,10 +90,11 @@ static struct
 	Slot slots[SLOTS]; unsigned slot;
 	VkQueryPool clocks; float clock_ns;	/* a slot's start and end on the GPU; none if it can't tell */
 	unsigned vertex_cursor, constant_cursor, upload_cursor, texel_cursor;
-	int recording, anisotropy;
+	int recording, anisotropy; unsigned recordings;
 
 	Target frames[2], swap[3], back, picture; unsigned swap_count;
 	VkImage depth; VkDeviceMemory depth_memory; VkImageView depth_view;
+	Target samples, *sampled;			/* the frame they hold, if any */
 	Target textures[GPU_MAX_TEXTURES]; int texture_top, texture_count, idle;
 	Target black;						/* no texture */
 
@@ -163,7 +176,7 @@ static VkImageView create_view(VkImage image, VkFormat format, VkImageAspectFlag
 	return view;
 }
 
-static VkImage create_image(unsigned w, unsigned h, VkFormat format, VkImageUsageFlags usage, int levels, VkDeviceMemory *memory)
+static VkImage create_image(unsigned w, unsigned h, VkFormat format, VkImageUsageFlags usage, int levels, VkSampleCountFlagBits samples, VkDeviceMemory *memory)
 {
 	VkImageCreateInfo info = { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
 	VkMemoryAllocateInfo allocate = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
@@ -172,7 +185,7 @@ static VkImage create_image(unsigned w, unsigned h, VkFormat format, VkImageUsag
 
 	info.imageType = VK_IMAGE_TYPE_2D; info.format = format;
 	info.extent.width = w; info.extent.height = h; info.extent.depth = 1;
-	info.mipLevels = levels; info.arrayLayers = 1; info.samples = VK_SAMPLE_COUNT_1_BIT;
+	info.mipLevels = levels; info.arrayLayers = 1; info.samples = samples;
 	info.tiling = VK_IMAGE_TILING_OPTIMAL; info.usage = usage;
 	VK(vkCreateImage(v.device, &info, 0, &image));
 	vkGetImageMemoryRequirements(v.device, image, &need);
@@ -184,11 +197,11 @@ static VkImage create_image(unsigned w, unsigned h, VkFormat format, VkImageUsag
 
 static void create_framebuffer(Target *t)
 {
-	VkImageView views[2] = { t->view, v.depth_view };
+	VkImageView views[3] = { t->kind == PASS_SAMPLED ? v.samples.view : t->view, v.depth_view, t->view };
 	VkFramebufferCreateInfo info = { VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO };
 
 	info.renderPass = v.passes[t->kind][LOAD][LOAD];
-	info.attachmentCount = t->kind == PASS_FRAME ? 2 : 1; info.pAttachments = views;
+	info.attachmentCount = t->kind == PASS_SAMPLED ? 3 : t->kind == PASS_FRAME ? 2 : 1; info.pAttachments = views;
 	info.width = t->w; info.height = t->h; info.layers = 1;
 	VK(vkCreateFramebuffer(v.device, &info, 0, &t->framebuffer));
 }
@@ -199,8 +212,11 @@ static void create_target(Target *t, unsigned w, unsigned h, int kind, VkFormat 
 
 	memset(t, 0, sizeof(*t));
 	t->w = w; t->h = h; t->kind = kind; t->levels = levels; t->wide = wide;
-	t->image = create_image(w, h, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-		(drawn ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0), levels, &t->memory);
+	if (kind == PASS_SAMPLES)
+		t->image = create_image(w, h, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, 1, SAMPLES, &t->memory);
+	else
+		t->image = create_image(w, h, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+			(drawn ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0), levels, VK_SAMPLE_COUNT_1_BIT, &t->memory);
 	t->view = create_view(t->image, format, VK_IMAGE_ASPECT_COLOR_BIT, levels);
 	if (drawn)
 		create_framebuffer(t);
@@ -261,14 +277,15 @@ static void create_passes(void)
 	for (int i = 0; i < PASS_KINDS * 4; i++)
 	{
 		const int kind = i / 4, colour = i / 2 % 2, depth = i % 2;
-		VkAttachmentDescription at[2] = { { 0 } };
+		VkAttachmentDescription at[3] = { { 0 } };
 		VkAttachmentReference colour_ref = { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
 		VkAttachmentReference depth_ref = { 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL };
+		VkAttachmentReference average = { 2, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
 		VkSubpassDescription subpass = { 0 };
 		VkRenderPassCreateInfo info = { VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO };
 
 		at[0].format = FRAME_FORMAT; at[1].format = DEPTH_FORMAT;
-		at[0].samples = at[1].samples = VK_SAMPLE_COUNT_1_BIT;
+		at[0].samples = at[1].samples = HAS_SAMPLES(kind) ? SAMPLES : VK_SAMPLE_COUNT_1_BIT;
 		at[0].loadOp = colour ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
 		at[1].loadOp = at[1].stencilLoadOp = depth ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
 		at[0].storeOp = at[1].storeOp = at[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -276,10 +293,12 @@ static void create_passes(void)
 		at[0].initialLayout = at[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 		at[1].initialLayout = depth ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 		at[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+		at[2] = at[0]; at[2].samples = VK_SAMPLE_COUNT_1_BIT; at[2].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+		subpass.pResolveAttachments = kind == PASS_SAMPLED ? &average : 0;
 		subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
 		subpass.colorAttachmentCount = 1; subpass.pColorAttachments = &colour_ref;
-		subpass.pDepthStencilAttachment = kind == PASS_FRAME ? &depth_ref : 0;
-		info.attachmentCount = kind == PASS_FRAME ? 2 : 1; info.pAttachments = at;
+		subpass.pDepthStencilAttachment = HAS_DEPTH(kind) ? &depth_ref : 0;
+		info.attachmentCount = kind == PASS_SAMPLED ? 3 : kind == PASS_FRAME ? 2 : 1; info.pAttachments = at;
 		info.subpassCount = 1; info.pSubpasses = &subpass;
 		VK(vkCreateRenderPass(v.device, &info, 0, &v.passes[kind][colour][depth]));
 	}
@@ -309,7 +328,7 @@ static VkPipeline pipeline(unsigned key)
 		{ VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR },
 		{ VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA } };
 	static const VkCullModeFlags culls[3] = { VK_CULL_MODE_NONE, VK_CULL_MODE_BACK_BIT, VK_CULL_MODE_FRONT_BIT };
-	const int kind = key >> 20 & 1, shader = key >> 12 & 63, blend = key >> 9 & 7, quad = shader == SHADER_COPY;
+	const int kind = key >> 20 & 3, shader = key >> 12 & 63, blend = key >> 9 & 7, quad = shader == SHADER_COPY;
 	unsigned at = key * 2654435761u % PIPELINES;
 
 	for (; v.pipelines[at].key; at = (at + 1) % PIPELINES)
@@ -343,7 +362,7 @@ static VkPipeline pipeline(unsigned key)
 	VkPipelineRasterizationStateCreateInfo raster = { VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
 	raster.lineWidth = 1; raster.cullMode = culls[key >> 7 & 3]; raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
 	VkPipelineMultisampleStateCreateInfo samples = { VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
-	samples.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+	samples.rasterizationSamples = HAS_SAMPLES(kind) ? SAMPLES : VK_SAMPLE_COUNT_1_BIT;
 	VkPipelineDepthStencilStateCreateInfo ds = { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
 	ds.depthTestEnable = key >> 5 & 1; ds.depthWriteEnable = key >> 4 & 1; ds.depthCompareOp = key & 7;
 
@@ -356,7 +375,7 @@ static VkPipeline pipeline(unsigned key)
 	}
 	else
 	{
-		colour.colorWriteMask = kind == PASS_FRAME ? rgb : rgb | VK_COLOR_COMPONENT_A_BIT;
+		colour.colorWriteMask = HAS_DEPTH(kind) ? rgb : rgb | VK_COLOR_COMPONENT_A_BIT;
 		colour.blendEnable = blend != GPU_BLEND_OFF;
 		colour.srcColorBlendFactor = factors[blend][0]; colour.dstColorBlendFactor = factors[blend][1];
 	}
@@ -413,10 +432,13 @@ static void wait_slot(Slot *s, const unsigned char *pixels)
 	}
 	if (s->counting)
 	{
-		v.counted = 0;
+		/* the share of each pixel's samples that passed: with one, 0 or 255 */
+		unsigned sum = 0;
+
 		for (int y = 0; y < s->count_area >> 8; y++)
 			for (int x = 0; x < (s->count_area & 255); x++)
-				v.counted += pixels[(y * GPU_COUNT_SIZE + x) * 4 + 3] >= 128;
+				sum += pixels[(y * GPU_COUNT_SIZE + x) * 4 + 3];
+		v.counted = (sum + 127) / 255;
 		s->counting = 0;
 	}
 }
@@ -438,7 +460,7 @@ static void begin_commands(void)
 		vkCmdResetQueryPool(s->cmd, v.clocks, v.slot * 2, 2);
 		vkCmdWriteTimestamp(s->cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, v.clocks, v.slot * 2);
 	}
-	v.recording = 1; v.pass = NULL;
+	v.recording = 1; v.pass = NULL; v.recordings++;
 	v.vertex_cursor = v.constant_cursor = v.upload_cursor = v.texel_cursor = 0;
 	v.bound_pipeline = 0; v.bound_set = 0; v.bound_vertices = ~0u;
 	v.push_valid = v.constants_valid = v.clip_valid = 0;
@@ -471,7 +493,11 @@ static void submit(void)
 	if (v.clocks)
 		vkCmdWriteTimestamp(s->cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, v.clocks, v.slot * 2 + 1);
 	VK(vkEndCommandBuffer(s->cmd));
-	info.commandBufferCount = 1; info.pCommandBuffers = &s->cmd;
+	if (s->has_early)
+		VK(vkEndCommandBuffer(s->early));
+	const VkCommandBuffer buffers[2] = { s->early, s->cmd };
+	info.commandBufferCount = 1 + s->has_early; info.pCommandBuffers = buffers + !s->has_early;
+	s->has_early = 0;
 	/* the driver writes the textures here */
 	from = microseconds();
 	VK(vkQueueSubmit(v.queue, 1, &info, s->fence));
@@ -495,22 +521,51 @@ static void finish(void)
 	v.idle = 1;
 }
 
-static void set_layout(Target *t, VkImageLayout layout)
+static void change_layout(VkCommandBuffer commands, Target *t, VkImageLayout layout)
 {
 	VkImageMemoryBarrier barrier = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
 
-	if (t->layout == layout)
-		return;
-	begin_commands();
-	end_pass();
 	barrier.srcAccessMask = barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
 	barrier.oldLayout = t->layout; barrier.newLayout = layout;
 	barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 	barrier.image = t->image; barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 	barrier.subresourceRange.levelCount = t->levels; barrier.subresourceRange.layerCount = 1;
-	vkCmdPipelineBarrier(cmd(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, 0, 0, 0, 1, &barrier);
+	vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, 0, 0, 0, 1, &barrier);
 	t->layout = layout;
 }
+
+static void set_layout(Target *t, VkImageLayout layout)
+{
+	if (t->layout == layout)
+		return;
+	begin_commands();
+	end_pass();
+	change_layout(cmd(), t, layout);
+}
+
+/* Where a texture is to be written: before all the slot draws, unless it has drawn with it as it was. */
+static VkCommandBuffer texture_commands(Target *t)
+{
+	Slot *s = &v.slots[v.slot];
+	VkCommandBufferBeginInfo begin = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+
+	begin_commands();
+	if (t->drawn == v.recordings)
+	{
+		end_pass();
+		return s->cmd;
+	}
+	if (!s->has_early)
+	{
+		VK(vkResetCommandBuffer(s->early, 0));
+		begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+		VK(vkBeginCommandBuffer(s->early, &begin));
+		s->has_early = 1;
+	}
+	return s->early;
+}
+
+static void fill_samples(Target *t);
 
 /* Draws into t. clear: a target without depth starts black. */
 static void begin_pass(Target *t, int clear)
@@ -523,8 +578,15 @@ static void begin_pass(Target *t, int clear)
 	if (v.pass == t && !clear)
 		return;
 	end_pass();
+	if (t->kind == PASS_SAMPLED)
+	{
+		if (v.sampled != t && !v.clear_colour[t == &v.frames[1]])
+			fill_samples(t);
+		set_layout(&v.samples, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+		v.sampled = t;
+	}
 	set_layout(t, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-	if (t->kind == PASS_FRAME)
+	if (HAS_DEPTH(t->kind))
 	{
 		const int i = t == &v.frames[1];
 
@@ -536,7 +598,7 @@ static void begin_pass(Target *t, int clear)
 	}
 	begin.renderPass = v.passes[t->kind][clear][depth]; begin.framebuffer = t->framebuffer;
 	begin.renderArea.extent.width = t->w; begin.renderArea.extent.height = t->h;
-	begin.clearValueCount = t->kind == PASS_FRAME ? 2 : 1; begin.pClearValues = clears;
+	begin.clearValueCount = HAS_DEPTH(t->kind) ? 2 : 1; begin.pClearValues = clears;
 	vkCmdBeginRenderPass(cmd(), &begin, VK_SUBPASS_CONTENTS_INLINE);
 	v.pass = t; v.clip_valid = 0;
 	s_stats.passes++;
@@ -616,6 +678,13 @@ static void draw_quad(Target *to, int clear, int x, int y, int w, int h, Target 
 	v.clip_valid = 0;					/* the next draw sets its own viewport */
 }
 
+/* The frame as it is into every sample */
+static void fill_samples(Target *t)
+{
+	draw_quad(&v.samples, 1, 0, 0, t->w, t->h, t, 0, 0, t->w, t->h, 0);
+	end_pass();
+}
+
 /* ------------------------------------------------------------------- start */
 
 static void create_device(void)
@@ -664,7 +733,7 @@ static void create_swapchain(void)
 	{
 		VkDeviceMemory memory;
 
-		images[i] = create_image(GPU_SCREEN_W, GPU_SCREEN_H, FRAME_FORMAT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, 1, &memory);
+		images[i] = create_image(GPU_SCREEN_W, GPU_SCREEN_H, FRAME_FORMAT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, 1, VK_SAMPLE_COUNT_1_BIT, &memory);
 	}
 #else
 	uint32_t count = 1;
@@ -783,6 +852,7 @@ static void start(void)
 
 		allocate.commandPool = v.command_pool; allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; allocate.commandBufferCount = 1;
 		VK(vkAllocateCommandBuffers(v.device, &allocate, &v.slots[i].cmd));
+		VK(vkAllocateCommandBuffers(v.device, &allocate, &v.slots[i].early));
 		VK(vkCreateFence(v.device, &fence, 0, &v.slots[i].fence));
 	}
 	create_clocks();
@@ -822,24 +892,46 @@ void gpu_close(void)
 	finish();
 	destroy_target(&v.frames[0]);
 	destroy_target(&v.frames[1]);
+	destroy_target(&v.samples);
+	v.sampled = NULL;
 	vkDestroyImageView(v.device, v.depth_view, 0);
 	vkDestroyImage(v.device, v.depth, 0);
 	vkFreeMemory(v.device, v.depth_memory, 0);
 	v.marked = 0;
 }
 
+/* Only the game's own picture: the menus and the videos are 640x480, and drawn by the CPU. */
+static int wants_samples(int width)
+{
+	FILE *off;
+
+	if (width <= 640)
+		return 0;
+	off = fopen("NOMSAA.TXT", "rb");
+	if (off)
+		fclose(off);
+	printf("[render] %d samples a pixel\n", off ? 1 : (int)SAMPLES);
+	return !off;
+}
+
 int gpu_open(int width, int height)
 {
+	int sampled;
+
 	if (width < 1 || height < 1 || width > MAX_W || height > MAX_H)
 		return 0;
 	if (!v.device)
 		start();
 	gpu_close();
-	v.depth = create_image(width, height, DEPTH_FORMAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, 1, &v.depth_memory);
+	sampled = wants_samples(width);
+	v.depth = create_image(width, height, DEPTH_FORMAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, 1,
+		sampled ? SAMPLES : VK_SAMPLE_COUNT_1_BIT, &v.depth_memory);
 	v.depth_view = create_view(v.depth, DEPTH_FORMAT, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 1);
+	if (sampled)
+		create_target(&v.samples, width, height, PASS_SAMPLES, FRAME_FORMAT, 1);
 	for (int i = 0; i < 2; i++)
 	{
-		create_target(&v.frames[i], width, height, PASS_FRAME, FRAME_FORMAT, 1);
+		create_target(&v.frames[i], width, height, sampled ? PASS_SAMPLED : PASS_FRAME, FRAME_FORMAT, 1);
 		v.clear_colour[i] = 1;
 		memset(v.clear_rgb[i], 0, sizeof(v.clear_rgb[i]));
 	}
@@ -859,7 +951,7 @@ void gpu_clear(int frame, int what, unsigned colour, float depth, const int clip
 	if (r.extent.width == t->w && r.extent.height == t->h)
 	{
 		/* All of it: the next pass starts so. */
-		if (v.pass && v.pass->kind == PASS_FRAME)
+		if (v.pass && HAS_DEPTH(v.pass->kind))
 			end_pass();
 		if (what & GPU_CLEAR_COLOUR)
 		{
@@ -934,6 +1026,8 @@ void gpu_write_frame(int frame, const unsigned *pixels)
 	for (unsigned i = 0; i < t->w * t->h; i++)
 		rows[i] = bgrx(pixels[i] & 0xFFFFFF);
 	v.clear_colour[frame] = 0;
+	if (v.sampled == t)
+		v.sampled = NULL;
 	upload_rows(t, rows, t->w, t->h);
 	free(rows);
 }
@@ -1016,15 +1110,18 @@ static void remake_texture(Target *t, int levels, int wide)
 
 static void upload_texture(Target *t, const unsigned short *texels)
 {
-	const unsigned offset = room(&v.texel_cursor, TEXTURE_BYTES, 4096, TEXEL_BYTES);
 	VkBufferImageCopy region;
+	VkCommandBuffer commands;
+	unsigned offset;
 
 	remake_texture(t, 1, 0);
+	offset = room(&v.texel_cursor, TEXTURE_BYTES, 4096, TEXEL_BYTES);
+	commands = texture_commands(t);
 	memcpy(v.texels.map + offset, texels, TEXTURE_BYTES);
-	set_layout(t, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+	change_layout(commands, t, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 	copy_region(&region, offset, GPU_TEXTURE_SIZE, GPU_TEXTURE_SIZE, GPU_TEXTURE_SIZE);
-	vkCmdCopyBufferToImage(cmd(), v.texels.buffer, t->image, t->layout, 1, &region);
-	set_layout(t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+	vkCmdCopyBufferToImage(commands, v.texels.buffer, t->image, t->layout, 1, &region);
+	change_layout(commands, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 	s_stats.textures++;
 }
 
@@ -1038,6 +1135,7 @@ void gpu_load_levels(int texture, int wide, const void *texels)
 {
 	const unsigned size = wide ? 4 : 2;
 	VkBufferImageCopy regions[GPU_LEVELS];
+	VkCommandBuffer commands;
 	unsigned offset;
 	Target *t;
 
@@ -1051,7 +1149,8 @@ void gpu_load_levels(int texture, int wide, const void *texels)
 			((unsigned *)(v.texels.map + offset))[i] = bgrx(((const unsigned *)texels)[i]);
 	else
 		memcpy(v.texels.map + offset, texels, GPU_LEVEL_TEXELS * size);
-	set_layout(t, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+	commands = texture_commands(t);
+	change_layout(commands, t, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 	for (int i = 0; i < GPU_LEVELS; i++)
 	{
 		const unsigned side = GPU_TEXTURE_SIZE >> i;
@@ -1060,8 +1159,8 @@ void gpu_load_levels(int texture, int wide, const void *texels)
 		regions[i].imageSubresource.mipLevel = i;
 		offset += side * side * size;
 	}
-	vkCmdCopyBufferToImage(cmd(), v.texels.buffer, t->image, t->layout, GPU_LEVELS, regions);
-	set_layout(t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+	vkCmdCopyBufferToImage(commands, v.texels.buffer, t->image, t->layout, GPU_LEVELS, regions);
+	change_layout(commands, t, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 	s_stats.textures++;
 }
 
@@ -1145,16 +1244,66 @@ static void draw_marks(Target *t, const VkRect2D *clip, const Push *push, const 
 			wipe[i].x = i == 1 || i == 2 || i == 4 ? t->w : -1; wipe[i].y = i == 2 || i > 3 ? t->h : -1; wipe[i].rhw = 1;
 		}
 		/* the triangles 0 1 2 and 3 4 5: top left, top right, bottom right; top left, bottom right, bottom left */
-		draw_vertices(t, pipeline_key(PASS_FRAME, SHADER_MARK, 0, 0, 0, 0, 0, VK_COMPARE_OP_ALWAYS), set, &r, push, wipe, 6);
+		draw_vertices(t, pipeline_key(t->kind, SHADER_MARK, 0, 0, 0, 0, 0, VK_COMPARE_OP_ALWAYS), set, &r, push, wipe, 6);
 		v.marked = 1; v.mark_frame = frame;
 		v.mark_rect[0] = r.offset.x; v.mark_rect[1] = r.offset.y; v.mark_rect[2] = r.extent.width; v.mark_rect[3] = r.extent.height;
 	}
-	draw_vertices(t, pipeline_key(PASS_FRAME, SHADER_MARK, 1, s->cull, 0, s->depth_test, 0, s->depth_func), set, clip, push, vertices, count);
+	draw_vertices(t, pipeline_key(t->kind, SHADER_MARK, 1, s->cull, 0, s->depth_test, 0, s->depth_func), set, clip, push, vertices, count);
 }
 
 #ifdef HOST_VK
 static void watch_texture(int texture);
 #endif
+
+/* The game's text, bars and frames are at one depth, with edges a hundredth of a pixel past the pixels'
+ * middles: with several samples they would be half a pixel of a blend. The rectangles go out to the edges
+ * of the pixels they drew with one sample, and their texture with them. */
+#define HUD_RHW (1 / 64.0f)
+
+static float snap(float at) { return ceilf(at - 0.01f) - 0.49f; }
+
+/* Half a rectangle: a corner and its two neighbours, along x and along y */
+static void snap_half(GpuVertex *q)
+{
+	for (int i = 0; i < 3; i++)
+	{
+		GpuVertex *c = &q[i], *a = &q[(i + 1) % 3], *b = &q[(i + 2) % 3];
+
+		if (a->y != c->y)
+		{
+			GpuVertex *other = a;
+
+			a = b; b = other;
+		}
+		if (a->y != c->y || b->x != c->x || a->x == c->x || b->y == c->y)
+			continue;
+
+		const float x0 = snap(c->x), x1 = snap(a->x), y0 = snap(c->y), y1 = snap(b->y);
+		const float ux = (a->u - c->u) / (a->x - c->x), vx = (a->v - c->v) / (a->x - c->x);
+		const float uy = (b->u - c->u) / (b->y - c->y), vy = (b->v - c->v) / (b->y - c->y);
+		const float cx = x0 - c->x, ax = x1 - a->x, cy = y0 - c->y, by = y1 - b->y;
+
+		c->u += cx * ux + cy * uy; c->v += cx * vx + cy * vy;
+		a->u += ax * ux + cy * uy; a->v += ax * vx + cy * vy;
+		b->u += cx * ux + by * uy; b->v += cx * vx + by * vy;
+		c->x = b->x = x0; a->x = x1;
+		c->y = a->y = y0; b->y = y1;
+		return;
+	}
+}
+
+static const GpuVertex *snap_rectangles(const GpuVertex *vertices, int count)
+{
+	static GpuVertex snapped[GPU_MAX_BATCH + 6];
+
+	if (count > GPU_MAX_BATCH + 6)
+		return vertices;
+	memcpy(snapped, vertices, count * sizeof(GpuVertex));
+	for (GpuVertex *q = snapped; q + 3 <= snapped + count; q += 3)
+		if (q[0].rhw == HUD_RHW && q[1].rhw == HUD_RHW && q[2].rhw == HUD_RHW)
+			snap_half(q);
+	return snapped;
+}
 
 void gpu_draw(int frame, const GpuState *s, const GpuVertex *vertices, int count)
 {
@@ -1194,6 +1343,9 @@ void gpu_draw(int frame, const GpuState *s, const GpuVertex *vertices, int count
 	/* A texture just made and never loaded */
 	if (texture->layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
 		texture = &v.black;
+	texture->drawn = v.recordings;
+	if (t->kind == PASS_SAMPLED && !s->lines && (vertices[0].rhw == HUD_RHW || vertices[count - 1].rhw == HUD_RHW))
+		vertices = snap_rectangles(vertices, count);
 
 	if (v.fog_new || v.lamps_new || !v.constants_valid)
 	{
@@ -1211,7 +1363,7 @@ void gpu_draw(int frame, const GpuState *s, const GpuVertex *vertices, int count
 		const uint32_t offsets[2] = { v.fog_offset, v.lamp_offset };
 		vkCmdBindDescriptorSets(cmd(), VK_PIPELINE_BIND_POINT_GRAPHICS, v.layout, 1, 1, &v.constants, 2, offsets);
 	}
-	draw_vertices(t, pipeline_key(PASS_FRAME, shader, blend, s->cull, s->lines != 0, s->depth_test != 0, s->depth_write != 0, s->depth_func & 7),
+	draw_vertices(t, pipeline_key(t->kind, shader, blend, s->cull, s->lines != 0, s->depth_test != 0, s->depth_write != 0, s->depth_func & 7),
 		image_set(texture, s->smooth & 3, 0), &clip, &push, vertices, count);
 }
 
@@ -1232,13 +1384,14 @@ static void watch_texture(int texture)
 
 static void watch_present(void)
 {
-	static unsigned draws, triangles, textures;
+	static unsigned draws, triangles, textures, passes;
 
 	/* the statistics start again every 5 seconds */
 	if (getenv("HOST_WATCH") && s_stats.draws > draws)
-		printf("[frame] %u: %u draws, %u triangles, %u textures used, %u sent\n", s_frame_number, s_stats.draws - draws,
-			s_stats.triangles - triangles, s_frame_textures, s_stats.textures >= textures ? s_stats.textures - textures : 0);
-	draws = s_stats.draws; triangles = s_stats.triangles; textures = s_stats.textures;
+		printf("[frame] %u: %u draws, %u triangles, %u textures used, %u sent, %u passes\n", s_frame_number, s_stats.draws - draws,
+			s_stats.triangles - triangles, s_frame_textures, s_stats.textures >= textures ? s_stats.textures - textures : 0,
+			s_stats.passes >= passes ? s_stats.passes - passes : 0);
+	draws = s_stats.draws; triangles = s_stats.triangles; textures = s_stats.textures; passes = s_stats.passes;
 	s_frame_number++; s_frame_textures = 0;
 }
 #endif
