@@ -336,7 +336,16 @@ void SetDefaultOptions(void)
 	gAudioMixerFreq = 22050;
 	gAudioSpeakerMode = 0;
 
-	SetGraphicsLevel(1, 1);
+	// NOTE: [A] a console starts at "50fps" and "Ultra", with that level's cars and pedestrians;
+	// the original, and a PC here, at "Max" and "Medium" with the density as it is
+	if (gPadOnly)
+	{
+		gDoAutoInterpolation = 0;
+		gDetailLevel = 3;
+		SetGraphicsLevel(gDetailLevel, 0);
+	}
+	else
+		SetGraphicsLevel(1, 1);
 }
 
 // [A]

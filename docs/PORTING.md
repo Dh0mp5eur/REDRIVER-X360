@@ -52,7 +52,7 @@ Change, compare the two PC versions, look at pictures, and only then try on the 
 
 - Arguments: `/mission46` to `/mission49` are Take A Ride in Miami, San Francisco, Los Angeles and New York; add 100 for the night. Also `/interview`, `/credits`. `/motel` crashes when A is pressed: it is a debugging argument, the way through the menus works.
 - `HOST_PAD`, `HOST_ROOFS` and the other variables are at the top of `port/host/stubs/host.h`; `HOST_SETUP` is a command run in the game's folder before it starts.
-- `HOST_DETAIL` 0 to 3 is a graphics level, 1 by default; `HOST_DENSITY="32 16"` (cars, pedestrians) and `HOST_OPTIONS="mirror=0 view=30000"` go on top. `HOST_WATCH=1` prints what is really in use. `HOST_PAD="" HOST_ROUTE="x,z x,z"` drives through these points; `HOST_ROADS=200` lists the roads.
+- `HOST_DETAIL` 0 to 3 is a graphics level, 1 by default (from the title screen with `HOST_PAD` and without `config.dat`, the console's defaults apply instead: level 3, 64 cars and pedestrians, "50fps"); `HOST_DENSITY="32 16"` (cars, pedestrians) and `HOST_OPTIONS="mirror=0 view=30000"` go on top. `HOST_WATCH=1` prints what is really in use. `HOST_PAD="" HOST_ROUTE="x,z x,z"` drives through these points; `HOST_ROADS=200` lists the roads.
 - When traces differ, run again with `HOST_DUMP=<frame>`.
 - A very long path to the sources crashes the PC version at its start.
 
