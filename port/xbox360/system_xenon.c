@@ -47,6 +47,9 @@ int SDL_ShowSimpleMessageBox(Uint32 flags, const char *title, const char *text, 
 	return 0;
 }
 
+/* The farthest the left stick of any controller went sideways since the last report, 32767 at most */
+static int s_stick_max;
+
 /* host.h's, for the silent OpenAL */
 void trace_call(int kind, const char *name, int ints, const int *iv, int floats, const float *fv) {}
 void trace_data(int kind, const char *name, const void *data, int size, int count) {}
@@ -242,6 +245,8 @@ static void report(Uint64 now)
 	xsdk_log_write("[scene] mean (most) per frame: %s", text);
 	watch_settings(text, sizeof(text));
 	xsdk_log_write("[options] %s", text);
+	xsdk_log_write("[pad] left stick, sideways: %d at most", s_stick_max);
+	s_stick_max = 0;
 	memset(&s_report, 0, sizeof(s_report));
 	memset(s_times, 0, sizeof(s_times));
 	s_draw = 0;
@@ -358,6 +363,8 @@ static void read_pads(void)
 		memset(&state, 0, sizeof(state));
 		there = XamInputGetState(i, 0, &state) == ERROR_SUCCESS;
 		p->now = state.gamepad;
+		if (abs(p->now.thumb_lx) > s_stick_max)
+			s_stick_max = abs(p->now.thumb_lx) > 32767 ? 32767 : abs(p->now.thumb_lx);
 		if (there == (p->id >= 0))
 			continue;
 		if (there)

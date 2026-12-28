@@ -1044,7 +1044,10 @@ static void UpdateRumble(void)
 
 // [A]
 // A joystick axis as DirectInput gave it: -127..127, and the dead zone is taken off so that the
-// rest of the travel still covers the whole range.
+// rest of the travel still covers the whole range. The whole range is reached at STICK_FULL: a used
+// or a slightly raised stick doesn't go to the end of its travel, and the car wouldn't turn fully.
+#define STICK_FULL		(32767 * 85 / 100)
+
 static int ReadJoyAxis(SDL_GameControllerAxis axis)
 {
 	int value;
@@ -1058,10 +1061,10 @@ static int ReadJoyAxis(SDL_GameControllerAxis axis)
 	if (size <= dead)
 		return 0;
 
-	if (size > 32767)
-		size = 32767;
+	if (size > STICK_FULL)
+		size = STICK_FULL;
 
-	size = (size - dead) * 127 / (32767 - dead);
+	size = (size - dead) * 127 / (STICK_FULL - dead);
 
 	return value < 0 ? -size : size;
 }
