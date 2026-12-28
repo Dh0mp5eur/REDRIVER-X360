@@ -150,16 +150,17 @@ int SelectController(void)
 }
 
 // [A]
-// A string the LANG file may not have, then in English or in French
+// A string the LANG file may not have, or have empty, then in English or in French (Latin-1, as the
+// LANG files)
 static char *LanguageString(int i, char *english, char *french)
 {
-	if (strcmp(gLanguageStrings[i], "Lang.? missing!") != 0)
+	if (gLanguageStrings[i][0] != '\0' && strcmp(gLanguageStrings[i], "Lang.? missing!") != 0)
 		return gLanguageStrings[i];
 
 	return gUserLanguage == 1 ? french : english;	// GameLanguageNames[1] is FRE
 }
 
-// [0x4072dc] [D]
+// [0x4072dc] [D] [A]
 void SetupController(void)
 {
 	if (InputDevice != INPUTDEVICE_KEYBOARD)
@@ -170,8 +171,23 @@ void SetupController(void)
 	textitems[0].text = gLanguageStrings[58];
 	textitems[1].text = gLanguageStrings[59];
 	textitems[3].text = gLanguageStrings[60];
-	textitems[4].text = gLanguageStrings[62];
-	textitems[5].text = gLanguageStrings[308];
+	// NOTE: [A] string 308, the controller's redefinition, is empty in the LANG files of this release.
+	// Without a keyboard (gPadOnly) its line takes the place and the name of the keyboard's, which
+	// the menu skips.
+	if (gPadOnly)
+	{
+		textitems[4].text = "";
+		textitems[5].text = gLanguageStrings[62];
+		textitems[5].y = textitems[4].y;
+		menufunc[0].d = 2;
+		menufunc[2].u = 0;
+	}
+	else
+	{
+		textitems[4].text = gLanguageStrings[62];
+		textitems[5].text = LanguageString(308, "Redefine pad", "Red\351finir manette");
+	}
+
 	textitems[10].text = gLanguageStrings[63];
 	// NOTE: [A] the LANG files of this release stop at string 308
 	textitems[6].text = LanguageString(309, "Analog steering", "Direction analogique");

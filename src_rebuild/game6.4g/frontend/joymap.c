@@ -62,6 +62,7 @@ static int resetdefaults_choosefunc(void);
 static void HighlightMotelItem(void);
 static void UnhighlightMotelItem(void);
 static int CheckJoyKeys(void);
+static char *PadHint(void);
 
 //------------------------------------------------------------------------------------------
 // uninitialised data (0x6009cc)
@@ -233,6 +234,10 @@ int SelectJoystickRedefine(void)
 			}
 		}
 
+		// NOTE: [A] no hint while a button is waited for: B and Y would be that button
+		if (gPadOnly)
+			textitems[26].text = SettingJoyKey ? "" : PadHint();
+
 		if (gDoMotelRoom)
 		{
 			HighlightMotelItem();
@@ -253,7 +258,14 @@ int SelectJoystickRedefine(void)
 	return 0;
 }
 
-// [0x40ffda] [D]
+// [A]
+// The hint under the menu for a controller: B and Y in ReadMenuButtons (input.c).
+static char *PadHint(void)
+{
+	return gUserLanguage == 1 ? "B : effacer   Y : retour" : "B: clear   Y: back";
+}
+
+// [0x40ffda] [D] [A]
 void SetupJoystickRedefine(void)
 {
 	textitems[0].text = gLanguageStrings[66];		// Redefine:
@@ -285,6 +297,13 @@ void SetupJoystickRedefine(void)
 
 	textitems[25].text = gLanguageStrings[61];		// Reset to defaults
 	textitems[26].text = gLanguageStrings[209];		// *Space to clear
+
+	// NOTE: [A] the LANG strings speak of the keyboard and of its space bar
+	if (gPadOnly)
+	{
+		textitems[0].text = gUserLanguage == 1 ? "Red\351finir manette :" : "Pad Redefine:";
+		textitems[26].text = PadHint();
+	}
 }
 
 // [0x410175] [D]
