@@ -37,7 +37,10 @@
 // [A] rumble: forces in the DirectInput scale. A knock is held, or the motors don't have the time to
 // start, then fades.
 #define JOY_LEFT_STICK			8		// places in JoyButtons
+#define JOY_UP_BUTTON			10
+#define JOY_DOWN_BUTTON			11
 #define JOY_DPAD_LEFT			12
+#define JOY_DPAD_RIGHT			13
 
 #define RUMBLE_FLOOR			1500	// the weakest a motor is felt at
 #define RUMBLE_MAX				7500	// the hardest knock
@@ -62,6 +65,7 @@ int IsJoyKeyPressed(u_char key);
 int ReadKeyboardInput(void);
 static void ReadJoystickState(void);
 static void ReadMenuButtons(void);
+static void IgnoreMenuButtons(void);
 static int OpenController(int index);
 static int CreateJoyDirectionEffect(SDL_Haptic *device, int index);
 static int CreateJoyMagnitudeEffect(SDL_Haptic *device, int index);
@@ -320,8 +324,8 @@ static const struct
 	int menukey;
 } MenuButtons[] = {
 	{ SDL_CONTROLLER_BUTTON_A, MENU_RETURN },
-	{ SDL_CONTROLLER_BUTTON_Y, MENU_ESCAPE },
-	{ SDL_CONTROLLER_BUTTON_B, MENU_BACK },
+	{ SDL_CONTROLLER_BUTTON_B, MENU_ESCAPE },
+	{ SDL_CONTROLLER_BUTTON_X, MENU_BACK },
 	{ SDL_CONTROLLER_BUTTON_DPAD_LEFT, MENU_LEFT },
 	{ SDL_CONTROLLER_BUTTON_DPAD_RIGHT, MENU_RIGHT },
 	{ SDL_CONTROLLER_BUTTON_DPAD_UP, MENU_UP },
@@ -329,6 +333,9 @@ static const struct
 };
 
 static int menu_ignored;	// [A] held since before the menu took over; ignored until released
+
+// [A] the buttons the menus use: held when a menu closes, the game doesn't get them until released
+static const u_char MenuHeld[] = { 0, 1, 2, JOY_UP_BUTTON, JOY_DOWN_BUTTON, JOY_DPAD_LEFT, JOY_DPAD_RIGHT };
 
 int ControllerDown;			// [A] a button of any controller is down
 int ControllerPressed;		// [A] ... and that started this frame
@@ -470,7 +477,7 @@ static int pad_letter;
 
 // [A]
 // What GetASCIIInput gets from a controller, for the consoles, which have no keyboard: up and down
-// choose a letter, shown as the cursor; A adds it, B erases, Start ends the name, Y gives up.
+// choose a letter, shown as the cursor; A adds it, X erases, B gives up, Start ends the name.
 // Returns -3, -2, -1, the letter added or 0, as GetASCIIInput.
 int PadNameInput(void)
 {
@@ -488,11 +495,11 @@ int PadNameInput(void)
 
 	if (SDL_GameControllerGetButton(JoyDevice, SDL_CONTROLLER_BUTTON_A))
 		now |= 1;
-	if (SDL_GameControllerGetButton(JoyDevice, SDL_CONTROLLER_BUTTON_B))
+	if (SDL_GameControllerGetButton(JoyDevice, SDL_CONTROLLER_BUTTON_X))
 		now |= 2;
 	if (SDL_GameControllerGetButton(JoyDevice, SDL_CONTROLLER_BUTTON_START))
 		now |= 4;
-	if (SDL_GameControllerGetButton(JoyDevice, SDL_CONTROLLER_BUTTON_Y))
+	if (SDL_GameControllerGetButton(JoyDevice, SDL_CONTROLLER_BUTTON_B))
 		now |= 8;
 	if (SDL_GameControllerGetButton(JoyDevice, SDL_CONTROLLER_BUTTON_DPAD_UP) || y < -16000)
 		now |= 16;
@@ -1082,10 +1089,35 @@ static void ReadJoystickState(void)
 
 	JoyState.rgbButtons[JOY_TRIGGER_LEFT] = SDL_GameControllerGetAxis(JoyDevice, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > TRIGGER_DOWN ? 0x80 : 0;
 	JoyState.rgbButtons[JOY_TRIGGER_RIGHT] = SDL_GameControllerGetAxis(JoyDevice, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > TRIGGER_DOWN ? 0x80 : 0;
+
+	IgnoreMenuButtons();
 }
 
 // [A]
-// In menus every attached controller works, selected or not: A is Return, Y is Escape, B is
+// B closes the pause menu, and is the burnout in the game: what is down in a menu is taken out of
+// JoyState afterwards, until it is released. The triggers and the shoulders do nothing in menus.
+static void IgnoreMenuButtons(void)
+{
+	static u_char ignored[sizeof(MenuHeld)];
+	int i;
+
+	for (i = 0; i < sizeof(MenuHeld); i++)
+	{
+		if (gInPresentation)
+		{
+			ignored[i] = JoyState.rgbButtons[MenuHeld[i]];
+			continue;
+		}
+
+		ignored[i] &= JoyState.rgbButtons[MenuHeld[i]];
+
+		if (ignored[i])
+			JoyState.rgbButtons[MenuHeld[i]] = 0;
+	}
+}
+
+// [A]
+// In menus every attached controller works, selected or not: A is Return, B is Escape, X is
 // Backspace, the d-pad and the left stick are the arrow keys. Start stands in for Escape to open
 // and close the pause menu. The original only reads the selected joystick, with buttons 0 and 1 as
 // Return and Escape, and has nothing to open the pause menu with.

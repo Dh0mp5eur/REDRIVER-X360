@@ -147,8 +147,8 @@ static char *const menu_keys[12] = {
 // [0x40fda0] [D] [A]
 // While a button is being redefined its text flashes until a joystick button (or Space: none)
 // is pressed; Escape cancels. The menu can only be left when no two actions share a button.
-// NOTE: [A] Backspace (B on a controller) clears the selected action: while redefining, every
-// controller button binds, so B couldn't do it from there
+// NOTE: [A] Backspace (X on a controller) clears the selected action: while redefining, every
+// controller button binds, so X couldn't do it from there
 int SelectJoystickRedefine(void)
 {
 	int ret;
@@ -234,7 +234,7 @@ int SelectJoystickRedefine(void)
 			}
 		}
 
-		// NOTE: [A] no hint while a button is waited for: B and Y would be that button
+		// NOTE: [A] no hint while a button is waited for: X and B would be that button
 		if (gPadOnly)
 			textitems[26].text = SettingJoyKey ? "" : PadHint();
 
@@ -259,10 +259,10 @@ int SelectJoystickRedefine(void)
 }
 
 // [A]
-// The hint under the menu for a controller: B and Y in ReadMenuButtons (input.c).
+// The hint under the menu for a controller: X and B in ReadMenuButtons (input.c).
 static char *PadHint(void)
 {
-	return gUserLanguage == 1 ? "B : effacer   Y : retour" : "B: clear   Y: back";
+	return gUserLanguage == 1 ? "X : effacer   B : retour" : "X: clear   B: back";
 }
 
 // [0x40ffda] [D] [A]

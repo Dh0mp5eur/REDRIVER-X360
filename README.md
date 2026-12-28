@@ -66,7 +66,7 @@ Copy the `FRE` folder it makes (texts, voices, motel messages, movies; about 260
 | Back | Cruise control |
 | Start | Pause |
 
-In the menus: A confirms, Y goes back, B erases. To type a name: up and down choose the letter, A adds it, B erases, **Start ends**, Y gives up. All of it can be changed in the options.
+In the menus: A confirms, B goes back, X erases. To type a name: up and down choose the letter, A adds it, X erases, **Start ends**, B gives up. All of it can be changed in the options.
 
 ## Good to know
 

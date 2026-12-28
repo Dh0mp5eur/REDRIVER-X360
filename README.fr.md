@@ -66,7 +66,7 @@ Le dossier `FRE` obtenu (textes, voix, messages du motel, vidéos ; environ 260 
 | Back | Régulateur |
 | Start | Pause |
 
-Dans les menus : A valide, Y revient, B efface. Pour écrire un nom : haut et bas choisissent la lettre, A l'ajoute, B efface, **Start valide**, Y annule. Tout peut se changer dans les options.
+Dans les menus : A valide, B revient, X efface. Pour écrire un nom : haut et bas choisissent la lettre, A l'ajoute, X efface, **Start valide**, B annule. Tout peut se changer dans les options.
 
 ## À savoir
 
