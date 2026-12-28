@@ -11,7 +11,9 @@ layout(push_constant) uniform Push { vec4 view; } p; // 2 / width, 2 / height, 1
 layout(location=0) out vec4 rgba;
 layout(location=1) out vec4 uvw;     // texture coordinates, 0, w
 layout(location=2) out vec4 point;
+#ifdef D1_BOUNDS
 layout(location=3) out vec4 bounds;  // of the triangle's texture coordinates: smallest, largest
+#endif
 void main() {
     float w = 1.0 / position.w;
     // Direct3D has its pixel centres on whole numbers. A little less than 0.5: see glide_gl.c.
@@ -26,7 +28,5 @@ void main() {
     point = lamp;
 #ifdef D1_BOUNDS
     bounds = limits;
-#else
-    bounds = vec4(-1024.0, -1024.0, 1024.0, 1024.0);
 #endif
 }

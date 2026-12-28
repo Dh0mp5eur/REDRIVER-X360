@@ -60,7 +60,8 @@ enum
 enum { PASS_FRAME, PASS_COLOUR, PASS_SAMPLED, PASS_SAMPLES, PASS_KINDS };
 #define HAS_DEPTH(kind) ((kind) == PASS_FRAME || (kind) == PASS_SAMPLED)
 #define HAS_SAMPLES(kind) ((kind) >= PASS_SAMPLED)
-enum { SHADER_MARK = 48, SHADER_COPY, SHADERS };
+enum { SHADER_MARK = 96, SHADER_COPY, SHADERS };
+#define HAS_BOUNDS(shader) ((shader) >= 48 && (shader) < SHADER_MARK)	/* textured, with several samples */
 enum { LOAD, CLEAR };
 
 typedef struct { VkBuffer buffer; VkDeviceMemory memory; unsigned char *map; } Buffer;
@@ -73,7 +74,7 @@ typedef struct
 	unsigned drawn;						/* a texture: the recording that last drew with it */
 } Target;
 typedef struct { VkCommandBuffer cmd, early; VkFence fence; int has_early, pending, counting, count_area; } Slot;
-typedef struct { float view[4], fog[4], fade[4]; float alpha_ref, solid, steepest, unused; int lamps, unused2[3]; } Push;
+typedef struct { float view[4], fog[4], fade[4]; float alpha_ref, solid, unused[2]; int lamps, unused2[3]; } Push;
 typedef struct { unsigned key; VkPipeline pipeline; } Pipeline;
 
 static struct
@@ -329,7 +330,7 @@ static VkPipeline pipeline(unsigned key)
 		{ VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR },
 		{ VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA } };
 	static const VkCullModeFlags culls[3] = { VK_CULL_MODE_NONE, VK_CULL_MODE_BACK_BIT, VK_CULL_MODE_FRONT_BIT };
-	const int kind = key >> 20 & 3, shader = key >> 12 & 63, blend = key >> 9 & 7, quad = shader == SHADER_COPY;
+	const int kind = key >> 20 & 3, shader = key >> 12 & 127, blend = key >> 9 & 7, quad = shader == SHADER_COPY;
 	unsigned at = key * 2654435761u % PIPELINES;
 
 	for (; v.pipelines[at].key; at = (at + 1) % PIPELINES)
@@ -341,12 +342,12 @@ static VkPipeline pipeline(unsigned key)
 
 	VkPipelineShaderStageCreateInfo stages[2] = { { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO },
 		{ VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO } };
-	stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = v.vertex[quad ? 1 : kind == PASS_SAMPLED ? 2 : 0];
+	stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = v.vertex[quad ? 1 : HAS_BOUNDS(shader) ? 2 : 0];
 	stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = v.fragment[shader];
 	stages[0].pName = stages[1].pName = "main";
 
 	const VkVertexInputBindingDescription bindings[2] = { { 0, quad ? 16 : sizeof(GpuVertex), VK_VERTEX_INPUT_RATE_VERTEX }, { 1, 16, VK_VERTEX_INPUT_RATE_VERTEX } };
-	const int bounds = !quad && kind == PASS_SAMPLED;
+	const int bounds = HAS_BOUNDS(shader);
 	const VkVertexInputAttributeDescription attributes[5] = {
 		{ 0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0 },
 		{ 1, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(GpuVertex, rgba) },
@@ -872,7 +873,7 @@ static void start(void)
 	v.vertex[0] = create_shader(glide_vert_spirv, GLIDE_VERT_SPIRV_BYTES);
 	v.vertex[1] = create_shader(quad_vert_spirv, QUAD_VERT_SPIRV_BYTES);
 	v.vertex[2] = create_shader(glide_bounds_vert_spirv, GLIDE_BOUNDS_VERT_SPIRV_BYTES);
-	for (int i = 0; i < 48; i++)
+	for (int i = 0; i < 96; i++)
 		v.fragment[i] = create_shader(glide_fragments[i].code, glide_fragments[i].bytes);
 	v.fragment[SHADER_MARK] = create_shader(mark_frag_spirv, MARK_FRAG_SPIRV_BYTES);
 	v.fragment[SHADER_COPY] = create_shader(quad_frag_spirv, QUAD_FRAG_SPIRV_BYTES);
@@ -1239,7 +1240,7 @@ static void draw_vertices(Target *t, unsigned key, VkDescriptorSet set, const Vk
 		vkCmdSetScissor(cmd(), 0, 1, clip);
 	v.clip = *clip; v.clip_valid = 1;
 	bind(pipeline(key), set, base);
-	if (t->kind == PASS_SAMPLED)
+	if (HAS_BOUNDS(key >> 12 & 127))
 		bind_bounds(vertices, count);
 	set_push(push);
 	vkCmdDraw(cmd(), count, 1, 0, 0);
@@ -1342,7 +1343,7 @@ void gpu_draw(int frame, const GpuState *s, const GpuVertex *vertices, int count
 	Target *texture = s->texture > 0 && s->texture < v.texture_top && v.textures[s->texture].image ? &v.textures[s->texture] : &v.black;
 	const VkRect2D clip = clip_rect(t, s->clip);
 	int blend = s->blend;
-	const int lamps = s->lit && v.lamp_count, shader = s->mode * 16 + (s->alpha_ref < GPU_ALPHA_REF_OFF) +
+	const int lamps = s->lit && v.lamp_count, shader = (t->kind == PASS_SAMPLED && s->mode != GPU_DIFFUSE) * 48 + s->mode * 16 + (s->alpha_ref < GPU_ALPHA_REF_OFF) +
 		(s->fog_scale != 0) * 2 + lamps * 4 + (s->fade_range > 0) * 8;
 	Push push = { { 2.0f / t->w, 2.0f / t->h, s->flipped ? -1.0f : 1.0f, 0 },
 		{ s->fog_colour[0], s->fog_colour[1], s->fog_colour[2], s->fog_scale } };
@@ -1360,7 +1361,6 @@ void gpu_draw(int frame, const GpuState *s, const GpuVertex *vertices, int count
 		push.solid = 1; blend = GPU_BLEND_ALPHA;
 	}
 	push.alpha_ref = s->alpha_ref < GPU_ALPHA_REF_OFF ? s->alpha_ref : 0;
-	push.steepest = t->kind == PASS_SAMPLED ? 0.96f : 1024;
 	push.lamps = lamps ? v.lamp_count : 0;
 
 	make_room((count + 12) * sizeof(GpuVertex) + 192);
