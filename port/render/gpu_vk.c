@@ -1200,7 +1200,25 @@ static void make_room(unsigned vertex_bytes)
 	begin_commands();
 }
 
-/* Each triangle's texture coordinates stay between its corners' (glide.frag). */
+/* The smaller and the larger without a jump: Xenon loses some 25 cycles at each it guesses wrong */
+#ifdef __PPC__
+static inline float pick(float test, float from_zero, float below)
+{
+	float r;
+
+	__asm__("fsel %0,%1,%2,%3" : "=f"(r) : "f"(test), "f"(from_zero), "f"(below));
+	return r;
+}
+#else
+#define pick(test, from_zero, below) ((test) >= 0 ? (from_zero) : (below))
+#endif
+static inline float least(float a, float b) { return pick(a - b, b, a); }
+static inline float most(float a, float b) { return pick(a - b, a, b); }
+
+/* Each triangle's texture coordinates stay between its corners' (glide.frag), further in by 0.65 of what
+ * a pixel takes of the texture at each corner: u / w and 1 / w are straight over the screen. Not left to
+ * the shader: the console's fwidth is wrong where two triangles meet. One division, no jump: 8000
+ * triangles a frame took 3 to 5 ms more with four divisions and compares. */
 static void bind_bounds(const GpuVertex *vertices, int count)
 {
 	const VkDeviceSize at = room(&v.bound_cursor, count * 16, 64, BOUND_BYTES);
@@ -1210,33 +1228,28 @@ static void bind_bounds(const GpuVertex *vertices, int count)
 	{
 		const float u0 = vertices[0].u, u1 = vertices[1].u, u2 = vertices[2].u;
 		const float v0 = vertices[0].v, v1 = vertices[1].v, v2 = vertices[2].v;
-		const float ul = u0 < u1 ? u0 : u1, uh = u0 < u1 ? u1 : u0, vl = v0 < v1 ? v0 : v1, vh = v0 < v1 ? v1 : v0;
-		const float left = ul < u2 ? ul : u2, right = uh > u2 ? uh : u2, top = vl < v2 ? vl : v2, bottom = vh > v2 ? vh : v2;
-
-		/* What a pixel takes of the texture at each corner, 0.65 of it: u / w and 1 / w are straight over the
-		 * screen. Not left to the shader: the console's fwidth is wrong where two triangles meet. */
 		const float w0 = vertices[0].rhw, w1 = vertices[1].rhw, w2 = vertices[2].rhw;
-		const float x1 = vertices[1].x - vertices[0].x, x2 = vertices[2].x - vertices[0].x;
-		const float y1 = vertices[1].y - vertices[0].y, y2 = vertices[2].y - vertices[0].y;
-		const float area = x1 * y2 - x2 * y1, by = fabsf(area) > 0.0001f ? 0.65f / area : 0;
-		const float p1 = u1 * w1 - u0 * w0, p2 = u2 * w2 - u0 * w0, q1 = v1 * w1 - v0 * w0, q2 = v2 * w2 - v0 * w0;
-		const float r1 = w1 - w0, r2 = w2 - w0;
-		const float ux = (p1 * y2 - p2 * y1) * by, uy = (p2 * x1 - p1 * x2) * by;
-		const float vx = (q1 * y2 - q2 * y1) * by, vy = (q2 * x1 - q1 * x2) * by;
-		const float wx = (r1 * y2 - r2 * y1) * by, wy = (r2 * x1 - r1 * x2) * by;
+		const float x0 = vertices[0].x, x1 = vertices[1].x - x0, x2 = vertices[2].x - x0;
+		const float y0 = vertices[0].y, y1 = vertices[1].y - y0, y2 = vertices[2].y - y0;
+		const float left = least(least(u0, u1), u2), right = most(most(u0, u1), u2);
+		const float top = least(least(v0, v1), v2), bottom = most(most(v0, v1), v2);
 		const float half_u = (right - left) * 0.5f, half_v = (bottom - top) * 0.5f;
-
-		for (int c = 0; c < 3; c++)
-		{
-			const GpuVertex *p = &vertices[c];
-			const float w = 1 / p->rhw;
-			const float du = (fabsf(ux - p->u * wx) + fabsf(uy - p->u * wy)) * w;
-			const float dv = (fabsf(vx - p->v * wx) + fabsf(vy - p->v * wy)) * w;
-			const float in_u = du < half_u ? du : half_u, in_v = dv < half_v ? dv : half_v;
-
-			to[c * 4] = left + in_u; to[c * 4 + 1] = top + in_v;
-			to[c * 4 + 2] = right - in_u; to[c * 4 + 3] = bottom - in_v;
-		}
+		const float p0 = u0 * w0, p1 = u1 * w1 - p0, p2 = u2 * w2 - p0;
+		const float q0 = v0 * w0, q1 = v1 * w1 - q0, q2 = v2 * w2 - q0;
+		const float r1 = w1 - w0, r2 = w2 - w0;
+		const float ux = p1 * y2 - p2 * y1, uy = p2 * x1 - p1 * x2;
+		const float vx = q1 * y2 - q2 * y1, vy = q2 * x1 - q1 * x2;
+		const float wx = r1 * y2 - r2 * y1, wy = r2 * x1 - r1 * x2;
+		/* 0.65 / area / w at each corner; the area's sign doesn't matter, nor one that covers nothing */
+		const float w12 = w1 * w2, by = 0.65f / (most(fabsf(x1 * y2 - x2 * y1), 0.0001f) * w0 * w12);
+		const float by0 = by * w12, by1 = by * w0 * w2, by2 = by * w0 * w1;
+#define CORNER(c) \
+		const float in_u##c = least((fabsf(ux - u##c * wx) + fabsf(uy - u##c * wy)) * by##c, half_u); \
+		const float in_v##c = least((fabsf(vx - v##c * wx) + fabsf(vy - v##c * wy)) * by##c, half_v); \
+		to[c * 4] = left + in_u##c; to[c * 4 + 1] = top + in_v##c; \
+		to[c * 4 + 2] = right - in_u##c; to[c * 4 + 3] = bottom - in_v##c;
+		CORNER(0) CORNER(1) CORNER(2)
+#undef CORNER
 	}
 	/* a line: any */
 	for (int i = count - count % 3; i < count; i++, to += 4)
