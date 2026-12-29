@@ -11,8 +11,8 @@ Portage natif sur Xbox 360 de **Driver** (PC, 1999), basé sur [REDRIVER](https:
 | | |
 | --- | --- |
 | Menus, entraînement, Take A Ride, jeux de conduite | Essayés sur la console |
-| Miami, San Francisco, Los Angeles | Essayées sur la console ; 50 images par seconde, avec de courtes baisses vers 48 |
-| New York | **Essayée sur PC seulement** |
+| Miami, San Francisco, Los Angeles, New York | Essayées sur la console |
+| Vitesse | Le jeu vise 50 images par seconde. Dernières mesures : Miami 48 en moyenne, 37 dans les cinq pires secondes ; **Los Angeles 43, et 27 au pire**. San Francisco (50) et New York (49, 40 au pire) ont été mesurées avant l'ajout de l'anticrénelage |
 | Vidéos, musique, sons, vibrations, replays | Essayés sur la console |
 | Records avec saisie du nom, écho des tunnels | Essayés sur la console |
 | Sauvegarde au motel | **Essayée sur PC seulement** |
@@ -70,7 +70,8 @@ Dans les menus : A valide, B revient, X efface. Pour écrire un nom : haut et ba
 
 ## À savoir
 
-- **Graphismes.** Lampes, brouillard, rétroviseur et soleil sont coupés au départ : montez le niveau dans les options.
+- **Graphismes.** La console démarre au niveau le plus haut, « Ultra », à « 50 » images par seconde ; un `config.dat` déjà présent garde ses réglages. Si Los Angeles est trop lent, baissez le niveau dans les options.
+- **Anticrénelage** (MSAA 4x) : actif en jeu. Pour le couper, mettez un fichier vide nommé `NOMSAA.TXT` à côté de `default.xex`.
 - **Records.** À la fin d'un jeu de conduite, choisir **« Enter Score »**, puis **« Yes »** (« No » est choisi au départ). « Exit » n'enregistre rien. Aucun record n'est gardé avec les cheats qui facilitent le jeu.
 - **Sauvegardes.** Dans le mode histoire, au motel : la télévision. L'histoire commence par l'épreuve du garage.
 - **Los Angeles et New York** s'ouvrent avec l'histoire, ou avec le cheat « Open all cities ».

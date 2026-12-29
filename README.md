@@ -11,8 +11,8 @@ A native Xbox 360 port of **Driver** (PC, 1999), based on [REDRIVER](https://git
 | | |
 | --- | --- |
 | Menus, training, Take A Ride, driving games | Tested on the console |
-| Miami, San Francisco, Los Angeles | Tested on the console; 50 frames per second, with short dips to about 48 |
-| New York | **Tested on PC only** |
+| Miami, San Francisco, Los Angeles, New York | Tested on the console |
+| Speed | The game aims at 50 frames per second. Last measures: Miami 48 on average, 37 in the worst five seconds; **Los Angeles 43, and 27 at worst**. San Francisco (50) and New York (49, 40 at worst) were measured before antialiasing was added |
 | Movies, music, sounds, vibration, replays | Tested on the console |
 | Records with a name typed, echo in tunnels | Tested on the console |
 | Saves in the motel | **Tested on PC only** |
@@ -70,7 +70,8 @@ In the menus: A confirms, B goes back, X erases. To type a name: up and down cho
 
 ## Good to know
 
-- **Graphics.** Lamps, fog, the mirror and the sun are off at first: raise the level in the options.
+- **Graphics.** The console starts at the highest level, "Ultra", at "50fps"; a `config.dat` already there keeps its own settings. If Los Angeles is too slow, lower the level in the options.
+- **Antialiasing** (MSAA 4x) is on in the game. To turn it off, put an empty file named `NOMSAA.TXT` beside `default.xex`.
 - **Records.** At the end of a driving game, choose **Enter Score**, then **Yes** ("No" is selected at first). "Exit" records nothing. No record is kept with the cheats that make the game easier.
 - **Saves.** In the story, in the motel: the television. The story starts with the garage test.
 - **Los Angeles and New York** open with the story, or with the cheat "Open all cities".
