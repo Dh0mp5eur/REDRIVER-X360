@@ -1217,8 +1217,9 @@ static inline float most(float a, float b) { return pick(a - b, a, b); }
 
 /* Each triangle's texture coordinates stay between its corners' (glide.frag), further in by 0.65 of what
  * a pixel takes of the texture at each corner: u / w and 1 / w are straight over the screen. Not left to
- * the shader: the console's fwidth is wrong where two triangles meet. One division, no jump: 8000
- * triangles a frame took 3 to 5 ms more with four divisions and compares. */
+ * the shader: the console's fwidth is wrong where two triangles meet. Without the part
+ * further in, drawing took 2.0 us a triangle in Los Angeles; with it 2.45, and 2.4 since it has one
+ * division and no jump: why isn't known. */
 static void bind_bounds(const GpuVertex *vertices, int count)
 {
 	const VkDeviceSize at = room(&v.bound_cursor, count * 16, 64, BOUND_BYTES);
