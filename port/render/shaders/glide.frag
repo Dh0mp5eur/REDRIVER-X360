@@ -55,10 +55,9 @@ void main() {
 #else
 #if D1_BOUNDS
     // The pixel's middle may be outside of the triangle that covers a part of it, and there is another
-    // texture of the page: all that the pixel takes, as wide as it is far, stays within the triangle's.
-    vec2 size = bounds.zw - bounds.xy;
-    vec2 inset = min(0.65 * fwidth(uvw.xy), 0.5 * size);
-    vec4 texel = texture(image, clamp(uvw.xy, bounds.xy + inset, bounds.zw - inset));
+    // texture of the page: it stays between the bounds, which leave room for all that the pixel takes
+    // (bind_bounds). No fwidth here: the console's is wrong where two triangles meet, and drew dotted lines.
+    vec4 texel = texture(image, clamp(uvw.xy, bounds.xy, bounds.zw));
 #else
     vec4 texel = texture(image, uvw.xy);
 #endif

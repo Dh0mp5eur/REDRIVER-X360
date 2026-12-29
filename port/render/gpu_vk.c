@@ -1213,8 +1213,30 @@ static void bind_bounds(const GpuVertex *vertices, int count)
 		const float ul = u0 < u1 ? u0 : u1, uh = u0 < u1 ? u1 : u0, vl = v0 < v1 ? v0 : v1, vh = v0 < v1 ? v1 : v0;
 		const float left = ul < u2 ? ul : u2, right = uh > u2 ? uh : u2, top = vl < v2 ? vl : v2, bottom = vh > v2 ? vh : v2;
 
-		to[0] = to[4] = to[8] = left; to[1] = to[5] = to[9] = top;
-		to[2] = to[6] = to[10] = right; to[3] = to[7] = to[11] = bottom;
+		/* What a pixel takes of the texture at each corner, 0.65 of it: u / w and 1 / w are straight over the
+		 * screen. Not left to the shader: the console's fwidth is wrong where two triangles meet. */
+		const float w0 = vertices[0].rhw, w1 = vertices[1].rhw, w2 = vertices[2].rhw;
+		const float x1 = vertices[1].x - vertices[0].x, x2 = vertices[2].x - vertices[0].x;
+		const float y1 = vertices[1].y - vertices[0].y, y2 = vertices[2].y - vertices[0].y;
+		const float area = x1 * y2 - x2 * y1, by = fabsf(area) > 0.0001f ? 0.65f / area : 0;
+		const float p1 = u1 * w1 - u0 * w0, p2 = u2 * w2 - u0 * w0, q1 = v1 * w1 - v0 * w0, q2 = v2 * w2 - v0 * w0;
+		const float r1 = w1 - w0, r2 = w2 - w0;
+		const float ux = (p1 * y2 - p2 * y1) * by, uy = (p2 * x1 - p1 * x2) * by;
+		const float vx = (q1 * y2 - q2 * y1) * by, vy = (q2 * x1 - q1 * x2) * by;
+		const float wx = (r1 * y2 - r2 * y1) * by, wy = (r2 * x1 - r1 * x2) * by;
+		const float half_u = (right - left) * 0.5f, half_v = (bottom - top) * 0.5f;
+
+		for (int c = 0; c < 3; c++)
+		{
+			const GpuVertex *p = &vertices[c];
+			const float w = 1 / p->rhw;
+			const float du = (fabsf(ux - p->u * wx) + fabsf(uy - p->u * wy)) * w;
+			const float dv = (fabsf(vx - p->v * wx) + fabsf(vy - p->v * wy)) * w;
+			const float in_u = du < half_u ? du : half_u, in_v = dv < half_v ? dv : half_v;
+
+			to[c * 4] = left + in_u; to[c * 4 + 1] = top + in_v;
+			to[c * 4 + 2] = right - in_u; to[c * 4 + 3] = bottom - in_v;
+		}
 	}
 	/* a line: any */
 	for (int i = count - count % 3; i < count; i++, to += 4)
