@@ -21,4 +21,9 @@ target_link_options(default PRIVATE -Wl,--wrap=fopen,--wrap=LogQuick,--wrap=Wait
   -Wl,--wrap=DrawRearViewMirror,--wrap=StartOfFrame,--wrap=EndOfFrame)
 target_link_libraries(default PRIVATE ${VULKAN}/build/libvulkan4xenon.a)
 set_target_properties(default PROPERTIES LINK_DEPENDS ${VULKAN}/build/libvulkan4xenon.a)
+# Test build (xpilot360): the PC gives controller input, takes pictures and ends the game. Never in a release.
+if(XPILOT_DIR)
+  include(${XPILOT_DIR}/jeu/xpilot.cmake)
+  xpilot_ajouter(default)
+endif()
 xsdk_add_xex(default TITLE_ID 0x52443101 NAME "REDRIVER")

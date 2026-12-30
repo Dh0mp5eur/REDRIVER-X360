@@ -15,7 +15,7 @@ done
 if "$B/../render/shaders/build.sh" "$OUT/shaders" >"$log" 2>&1 &&
    cmake -S "$B" -B "$OUT" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$DEPS/xsdk/cmake/xsdk.cmake" \
      -DXSDK_TOOLCHAIN="$DEPS/toolchain" -DVULKAN="$DEPS/vulkan4xenon" -DSHADER_DIR="$OUT/shaders" \
-     -DCMAKE_BUILD_TYPE=RelWithDebInfo >>"$log" 2>&1 &&
+     -DCMAKE_BUILD_TYPE=RelWithDebInfo -DXPILOT_DIR="${XPILOT_DIR:-}" >>"$log" 2>&1 &&
    cmake --build "$OUT" -- -j"${JOBS:-4}" >>"$log" 2>&1; then
   grep -E 'warning:' "$log" | head -20
   ls -l "$OUT/default.xex"
