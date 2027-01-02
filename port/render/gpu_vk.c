@@ -115,15 +115,17 @@ static struct
 #endif
 } v;
 
-static struct { unsigned frames, draws, triangles, passes, uploads, textures, submits, reads, wait_us, acquire_us, submit_us, submit_most, pipeline_us, gpu_us, gpu_most, gpu_now; } s_stats;
+static struct { unsigned frames, draws, triangles, passes, uploads, textures, submits, reads, wait_us, acquire_us, submit_us, submit_most, pipeline_us, gpu_us, gpu_most, gpu_now; unsigned long long bounds_ns; } s_stats;
 
-static unsigned microseconds(void)
+static unsigned long long nanoseconds(void)
 {
 	struct timespec now;
 
 	clock_gettime(CLOCK_MONOTONIC, &now);
-	return (unsigned)(now.tv_sec * 1000000ull + now.tv_nsec / 1000);
+	return now.tv_sec * 1000000000ull + now.tv_nsec;
 }
+
+static unsigned microseconds(void) { return (unsigned)(nanoseconds() / 1000); }
 
 static void check(VkResult result, const char *call)
 {
@@ -1217,13 +1219,14 @@ static inline float most(float a, float b) { return pick(a - b, a, b); }
 
 /* Each triangle's texture coordinates stay between its corners' (glide.frag), further in by 0.65 of what
  * a pixel takes of the texture at each corner: u / w and 1 / w are straight over the screen. Not left to
- * the shader: the console's fwidth is wrong where two triangles meet. Without the part
- * further in, drawing took 2.0 us a triangle in Los Angeles; with it 2.45, and 2.4 since it has one
- * division and no jump: why isn't known. */
+ * the shader: the console's fwidth is wrong where two triangles meet.
+ * The console's buffer is write-combined memory: volatile keeps the stores in the order of their addresses. In
+ * the order the compiler chose, this took 0.36 us a triangle in Los Angeles; in order, 0.19. */
 static void bind_bounds(const GpuVertex *vertices, int count)
 {
 	const VkDeviceSize at = room(&v.bound_cursor, count * 16, 64, BOUND_BYTES);
-	float *to = (float *)(v.bounds.map + at);
+	volatile float *to = (volatile float *)(v.bounds.map + at);
+	const unsigned long long from = nanoseconds();
 
 	for (int i = 0; i + 3 <= count; i += 3, vertices += 3, to += 12)
 	{
@@ -1244,19 +1247,23 @@ static void bind_bounds(const GpuVertex *vertices, int count)
 		/* 0.65 / area / w at each corner; the area's sign doesn't matter, nor one that covers nothing */
 		const float w12 = w1 * w2, by = 0.65f / (most(fabsf(x1 * y2 - x2 * y1), 0.0001f) * w0 * w12);
 		const float by0 = by * w12, by1 = by * w0 * w2, by2 = by * w0 * w1;
-#define CORNER(c) \
+#define INWARD(c) \
 		const float in_u##c = least((fabsf(ux - u##c * wx) + fabsf(uy - u##c * wy)) * by##c, half_u); \
-		const float in_v##c = least((fabsf(vx - v##c * wx) + fabsf(vy - v##c * wy)) * by##c, half_v); \
+		const float in_v##c = least((fabsf(vx - v##c * wx) + fabsf(vy - v##c * wy)) * by##c, half_v);
+		INWARD(0) INWARD(1) INWARD(2)
+#undef INWARD
+#define STORE(c) \
 		to[c * 4] = left + in_u##c; to[c * 4 + 1] = top + in_v##c; \
 		to[c * 4 + 2] = right - in_u##c; to[c * 4 + 3] = bottom - in_v##c;
-		CORNER(0) CORNER(1) CORNER(2)
-#undef CORNER
+		STORE(0) STORE(1) STORE(2)
+#undef STORE
 	}
 	/* a line: any */
 	for (int i = count - count % 3; i < count; i++, to += 4)
 	{
-		to[0] = to[1] = -1024; to[2] = to[3] = 1024;
+		to[0] = -1024; to[1] = -1024; to[2] = 1024; to[3] = 1024;
 	}
+	s_stats.bounds_ns += nanoseconds() - from;
 	vkCmdBindVertexBuffers(cmd(), 1, 1, &v.bounds.buffer, &at);
 }
 
@@ -1484,11 +1491,11 @@ static void log_stats(void)
 	printf("[render] %u frames in %u ms; per frame: %u draws, %u triangles, %u passes, "
 		"the GPU busy %u us, at most %u, %u us waiting for it, "
 		"%u us for the display; %u pictures and %u textures sent, %u read backs, %u submits, %d textures, %d pipelines, "
-		"%u us submitting per frame, at most %u, %u us making pipelines\n", f, (now - last) / 1000,
+		"%u us submitting per frame, at most %u, %u us making pipelines, %u us on texture bounds per frame\n", f, (now - last) / 1000,
 		s_stats.draws / f, s_stats.triangles / f, s_stats.passes / f,
 		s_stats.gpu_us / f, s_stats.gpu_most, s_stats.wait_us / f, s_stats.acquire_us / f,
 		s_stats.uploads, s_stats.textures, s_stats.reads, s_stats.submits, v.texture_count, v.pipeline_count,
-		s_stats.submit_us / f, s_stats.submit_most, s_stats.pipeline_us);
+		s_stats.submit_us / f, s_stats.submit_most, s_stats.pipeline_us, (unsigned)(s_stats.bounds_ns / f / 1000));
 	memset(&s_stats, 0, sizeof(s_stats));
 	last = now;
 }
