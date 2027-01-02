@@ -77,7 +77,7 @@ Change, compare the two PC versions, look at pictures, and only then try on the 
 ## 5. Reading default.log
 
 - `[game]`, every 5 seconds: 250 ticks are full speed. `us idle` is what is left of 20,000 a frame.
-- `[render]`: draws, triangles, textures sent, waits, and how long the graphics chip was busy.
+- `[render]`: draws, triangles, textures sent, waits, and how long the graphics chip was busy; last, what the bounds of textures (`bind_bounds`) took of the processor, some 0.18 us a triangle. What the chip reads is write-combined memory: written out of order, they took twice that.
 - `[start]`: a game begins, with its options; `[change]`: they were changed; `[options]`, `[scene]`, `[time]`: options in use, what was drawn and where the processor's time went, every 5 seconds.
 - `[sound] a minute`: must say 0 gaps.
 - `[fault]`: a crash, for `where.sh`.
